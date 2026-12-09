@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Bell, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, GraduationCap, House, Layers3, LogOut, Mail, MapPin, Menu, MessageCircle, Search, Settings, KeyRound, ShieldCheck, Sparkles, UserPlus, UsersRound, X } from 'lucide-react'
+import { ArrowLeft, Bell, ShieldAlert, Trash2,  BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, GraduationCap, House, Layers3, LogOut, Mail, MapPin, Menu, MessageCircle, Search, Settings, KeyRound, ShieldCheck, Sparkles, UserPlus, UsersRound, X } from 'lucide-react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 
@@ -8,6 +8,7 @@ const SESSION_KEY = 'ispsc-alumni-session'
 const initials = (name = '') => name.split(/\s+/).filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase()
 const primaryNav = [['dashboard', 'Dashboard', House], ['directory', 'Directory', Search], ['batches', 'Batches', GraduationCap], ['connections', 'Connections', UsersRound], ['messages', 'Messages', MessageCircle], ['opportunities', 'Opportunities', BriefcaseBusiness], ['events', 'Events', CalendarDays], ['groups', 'Groups', Layers3]]
 const secondaryNav = [['profile', 'Profile', CircleUserRound], ['settings', 'Settings', Settings]]
+const adminNav = ['admin', 'Administration', ShieldAlert]
 
 function readSession() { try { const raw = window.localStorage.getItem(SESSION_KEY); const parsed = raw ? JSON.parse(raw) : null; return parsed && parsed.token && parsed.user ? parsed : null } catch { return null } }
 function writeSession(session) { try { session ? window.localStorage.setItem(SESSION_KEY, JSON.stringify(session)) : window.localStorage.removeItem(SESSION_KEY) } catch { /* private browsing: session lasts for this tab only */ } }
@@ -144,6 +145,35 @@ function SettingsPage({ user, headers, onUpdated, onRenewed }) {
   return <section className="page-stack"><div className="section-title"><div><span className="eyebrow">ACCOUNT PREFERENCES</span><h1>Settings</h1><p>Choose how your profile appears to the alumni community.</p></div></div><FeatureForm title="Directory visibility" onSubmit={save}><label className="field"><span>Who can find you in the directory and in your batch circle?</span><select value={visibility} onChange={(e) => setVisibility(e.target.value)}><option value="alumni">All signed-in alumni</option><option value="private">Only me (hide my profile)</option></select></label><button className="primary-button small" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>{error && <p className="error-box">{error}</p>}{notice && <p className="success-note">{notice}</p>}</FeatureForm><ChangePassword headers={headers} onRenewed={onRenewed} /></section>
 }
 
+function AdminBatches({ headers, user }) {
+  const [data, setData] = useState({ batches: [], without_batch: 0 }); const [confirm, setConfirm] = useState({}); const [busy, setBusy] = useState(0)
+  const [notice, setNotice] = useState(''); const [error, setError] = useState('')
+  const load = () => request('/admin/batches', { headers }).then(setData).catch((reason) => setError(reason.message))
+  useEffect(() => { load() }, [])
+  async function remove(year) {
+    setBusy(year); setError(''); setNotice('')
+    try {
+      const result = await request(`/admin/batches/${year}?confirm=${year}`, { method: 'DELETE', headers })
+      setNotice(result.deleted === 0
+        ? `Batch ${year} had no members to remove.`
+        : `Removed ${result.deleted} member${result.deleted === 1 ? '' : 's'} from Batch ${year}.${result.kept_self ? ' Your own administrator account was kept.' : ''}`)
+      setConfirm({ ...confirm, [year]: '' }); load()
+    } catch (reason) { setError(reason.message) } finally { setBusy(0) }
+  }
+  return <section className="page-stack">
+    <div className="section-title"><div><span className="eyebrow">ADMINISTRATION</span><h1>Manage batches</h1><p>Remove every member of a graduating year. This cannot be undone.</p></div><span className="member-count">Administrator</span></div>
+    <div className="danger-note"><ShieldAlert size={17} /><div><b>Deleting a batch is permanent.</b><span>Every profile in that year is removed, along with their connections, messages, posts and RSVPs. Your own account ({user.email}) is never deleted, even if it belongs to the batch you remove.</span></div></div>
+    {notice && <p className="success-note">{notice}</p>}{error && <p className="error-box">{error}</p>}
+    <section className="content-card"><div className="card-heading"><div><h2>Batches</h2><p>{data.batches.length} graduating year{data.batches.length === 1 ? '' : 's'}{data.without_batch ? ` · ${data.without_batch} member${data.without_batch === 1 ? '' : 's'} with no batch year` : ''}.</p></div></div>
+      {data.batches.length ? data.batches.map((item) => <article className="admin-row" key={item.year}>
+        <div className="admin-batch"><b>Batch {item.year}</b><small>{item.member_count} member{item.member_count === 1 ? '' : 's'}{item.mine ? ' · your batch' : ''}</small></div>
+        <input className="confirm-input" value={confirm[item.year] || ''} onChange={(e) => setConfirm({ ...confirm, [item.year]: e.target.value })} placeholder={`Type ${item.year} to confirm`} aria-label={`Type ${item.year} to confirm deleting this batch`} />
+        <button className="danger-button" disabled={String(confirm[item.year] || '') !== String(item.year) || busy === item.year} onClick={() => remove(item.year)}><Trash2 size={15} /> {busy === item.year ? 'Removing…' : 'Delete batch'}</button>
+      </article>) : <EmptyPanel icon={UsersRound} title="No batches yet" text="Batches appear once members record a graduation year." />}
+    </section>
+  </section>
+}
+
 function Notifications({ requests, onAccept, setPage }) {
   const [open, setOpen] = useState(false)
   return <div className="bell-wrap"><button title="Notifications" onClick={() => setOpen(!open)}><Bell size={20} />{requests.length > 0 && <i />}</button>{open && <><div className="bell-backdrop" onClick={() => setOpen(false)} /><div className="bell-panel"><header><b>Notifications</b><button onClick={() => setOpen(false)}><X size={15} /></button></header>{requests.length ? requests.map((item) => <article className="person-row" key={item.id}><Avatar person={item.alumni} /><div><b>{item.alumni.name}</b><span>wants to connect{item.alumni.batch_year ? ` · Batch ${item.alumni.batch_year}` : ''}</span></div><button className="connect-button" onClick={() => { onAccept(item.id); setOpen(false) }}>Accept</button></article>) : <p className="bell-empty">You are all caught up.</p>}<footer><button className="text-button" onClick={() => { setPage('connections'); setOpen(false) }}>Open connections <ChevronRight size={14} /></button></footer></div></>}</div>
@@ -174,9 +204,10 @@ function AppShell({ session, onLogout, onUserUpdated, onRenewed }) {
     : page === 'groups' ? <Groups headers={headers} />
     : page === 'events' ? <Events headers={headers} onChanged={setEvents} />
     : page === 'opportunities' ? <Opportunities headers={headers} onChanged={setOpportunities} />
+    : page === 'admin' && member.role === 'admin' ? <AdminBatches headers={headers} user={member} />
     : page === 'profile' ? <Profile user={member} headers={headers} onUpdated={updateMember} />
     : <SettingsPage user={member} headers={headers} onUpdated={updateMember} onRenewed={onRenewed} />
-  return <div className="app-shell"><aside className={`sidebar ${menuOpen ? 'open' : ''}`}><div className="sidebar-brand"><Seal /><span><b>ISPSC</b><small>Alumni Connect</small></span><button className="close-menu" onClick={() => setMenuOpen(false)}><X /></button></div><nav>{primaryNav.map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => { setPage(key); setMenuOpen(false) }}><Icon size={18} />{label}{key === 'connections' && incomingRequests.length > 0 && <em>{incomingRequests.length}</em>}</button>)}<div className="nav-separator" />{secondaryNav.map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => { setPage(key); setMenuOpen(false) }}><Icon size={18} />{label}</button>)}</nav><div className="sidebar-user"><Avatar person={member} /><div><b>{member.name}</b><small>{member.batch_year ? `Batch ${member.batch_year}` : member.degree || 'ISPSC Alumni'}</small></div><button onClick={onLogout} title="Sign out"><LogOut size={17} /></button></div></aside>
+  return <div className="app-shell"><aside className={`sidebar ${menuOpen ? 'open' : ''}`}><div className="sidebar-brand"><Seal /><span><b>ISPSC</b><small>Alumni Connect</small></span><button className="close-menu" onClick={() => setMenuOpen(false)}><X /></button></div><nav>{primaryNav.map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => { setPage(key); setMenuOpen(false) }}><Icon size={18} />{label}{key === 'connections' && incomingRequests.length > 0 && <em>{incomingRequests.length}</em>}</button>)}<div className="nav-separator" />{(member.role === 'admin' ? [adminNav, ...secondaryNav] : secondaryNav).map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => { setPage(key); setMenuOpen(false) }}><Icon size={18} />{label}</button>)}</nav><div className="sidebar-user"><Avatar person={member} /><div><b>{member.name}</b><small>{member.batch_year ? `Batch ${member.batch_year}` : member.degree || 'ISPSC Alumni'}</small></div><button onClick={onLogout} title="Sign out"><LogOut size={17} /></button></div></aside>
     <main className="main-area"><header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(true)}><Menu /></button><div className="mobile-brand"><Seal className="mobile-seal" /> ISPSC Alumni Connect</div><div className="top-actions"><Notifications requests={incomingRequests} onAccept={accept} setPage={setPage} /><button className="profile-chip compact" onClick={() => setPage('profile')}><Avatar person={member} /><ChevronDown size={15} /></button></div></header>{notice && <div className="notice" onClick={() => setNotice('')}>{notice} <X size={15} /></div>}{error && <div className="error-box page-error">{error}</div>}<div className="page-content fade-in" key={page}>{content}</div></main>
     <nav className="mobile-nav">{primaryNav.slice(0, 4).map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => setPage(key)}><Icon size={19} /><span>{label}</span></button>)}</nav></div>
 }

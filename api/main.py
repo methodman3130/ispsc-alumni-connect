@@ -480,6 +480,49 @@ def apply_opportunity(opportunity_id: int, data: ApplicationIn, db: Session=Depe
         raise HTTPException(409, "You have already applied for this opportunity")
     db.add(OpportunityApplication(opportunity_id=opportunity_id, alumni_id=user.id, note=data.note.strip()))
     db.commit(); return opportunity_public(row, user.id, db)
+@app.get("/api/admin/batches")
+def admin_batches(db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)):
+    rows = db.execute(
+        select(Alumni.batch_year, func.count(Alumni.id))
+        .where(Alumni.batch_year.is_not(None))
+        .group_by(Alumni.batch_year).order_by(Alumni.batch_year.desc())
+    ).all()
+    unassigned = db.scalar(select(func.count(Alumni.id)).where(Alumni.batch_year.is_(None))) or 0
+    return {"batches": [{"year": year, "member_count": count, "mine": year == admin.batch_year} for year, count in rows],
+            "without_batch": unassigned}
+
+@app.delete("/api/admin/batches/{year}")
+def admin_delete_batch(year: int, confirm: int = 0, db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)):
+    """Removes every member of a graduating year. The acting administrator is never
+    deleted, even when they belong to the batch: an administrator who deletes their own
+    account locks themselves out, and this app has no way to appoint a new one."""
+    if confirm != year:
+        raise HTTPException(400, "Confirm the deletion by repeating the batch year")
+    ids = list(db.scalars(select(Alumni.id).where(Alumni.batch_year == year, Alumni.id != admin.id)).all())
+    if not ids:
+        return {"year": year, "deleted": 0, "kept_self": admin.batch_year == year, "names": []}
+    names = list(db.scalars(select(Alumni.name).where(Alumni.id.in_(ids))).all())
+
+    # Dependent rows first: the content these members own, then the rows that merely
+    # reference them. Postgres would refuse the delete otherwise.
+    group_ids = list(db.scalars(select(Group.id).where(Group.owner_id.in_(ids))).all())
+    event_ids = list(db.scalars(select(Event.id).where(Event.created_by.in_(ids))).all())
+    opp_ids = list(db.scalars(select(Opportunity.id).where(Opportunity.created_by.in_(ids))).all())
+    for row in db.scalars(select(GroupMembership).where(or_(GroupMembership.alumni_id.in_(ids), GroupMembership.group_id.in_(group_ids) if group_ids else False))).all(): db.delete(row)
+    for row in db.scalars(select(EventRsvp).where(or_(EventRsvp.alumni_id.in_(ids), EventRsvp.event_id.in_(event_ids) if event_ids else False))).all(): db.delete(row)
+    for row in db.scalars(select(OpportunityApplication).where(or_(OpportunityApplication.alumni_id.in_(ids), OpportunityApplication.opportunity_id.in_(opp_ids) if opp_ids else False))).all(): db.delete(row)
+    db.flush()
+    for row in db.scalars(select(Group).where(Group.id.in_(group_ids))).all() if group_ids else []: db.delete(row)
+    for row in db.scalars(select(Event).where(Event.id.in_(event_ids))).all() if event_ids else []: db.delete(row)
+    for row in db.scalars(select(Opportunity).where(Opportunity.id.in_(opp_ids))).all() if opp_ids else []: db.delete(row)
+    for row in db.scalars(select(Message).where(or_(Message.sender_id.in_(ids), Message.recipient_id.in_(ids)))).all(): db.delete(row)
+    for row in db.scalars(select(Connection).where(or_(Connection.requester_id.in_(ids), Connection.recipient_id.in_(ids)))).all(): db.delete(row)
+    for row in db.scalars(select(PasswordReset).where(PasswordReset.alumni_id.in_(ids))).all(): db.delete(row)
+    db.flush()
+    for row in db.scalars(select(Alumni).where(Alumni.id.in_(ids))).all(): db.delete(row)
+    db.commit()
+    return {"year": year, "deleted": len(ids), "kept_self": admin.batch_year == year, "names": names}
+
 @app.get("/api/admin/overview")
 def admin_overview(db: Session=Depends(db_session), _: Alumni=Depends(admin_only)):
     people=db.scalars(select(Alumni)).all()

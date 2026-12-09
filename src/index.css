@@ -90,3 +90,20 @@ button:disabled { cursor: not-allowed; }
 .splash .logo-mark { width: 72px; height: 72px; padding: 5px; background: #fff; }
 .mobile-seal { display: inline-grid; width: 24px; height: 24px; place-items: center; }
 .mobile-seal img { width: 100%; height: 100%; object-fit: contain; }
+
+/* Administration */
+.danger-note { display: flex; gap: 11px; padding: 14px 16px; border: 1px solid #f0cdcd; border-radius: 11px; background: #fff6f6; }
+.danger-note svg { flex: 0 0 auto; margin-top: 1px; color: #b03636; }
+.danger-note div { display: grid; gap: 3px; }
+.danger-note b { color: #8f2626; font-size: .82rem; }
+.danger-note span { color: #7b5a5a; font-size: .76rem; line-height: 1.5; }
+.admin-row { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid #edf1ee; }
+.admin-batch { display: grid; min-width: 0; flex: 1; }
+.admin-batch b { color: #193e31; font-size: .84rem; }
+.admin-batch small { color: #748b80; font-size: .7rem; }
+.confirm-input { width: 168px; height: 36px; border: 1px solid #dbe5de; border-radius: 8px; padding: 0 10px; color: #1f4637; font-size: .76rem; background: #fff; }
+.confirm-input:focus { outline: 0; border-color: #b03636; box-shadow: 0 0 0 3px #f7dede; }
+.danger-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 1px solid #d79090; border-radius: 7px; padding: 8px 12px; color: #a62020; font-size: .72rem; font-weight: 800; background: #fff1f1; }
+.danger-button:enabled:hover { color: #fff; background: #b03636; border-color: #b03636; }
+.danger-button:disabled { opacity: .5; }
+@media (max-width: 800px) { .admin-row { flex-wrap: wrap; } .confirm-input { flex: 1; width: auto; } }
