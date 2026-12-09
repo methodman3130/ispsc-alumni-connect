@@ -67,6 +67,7 @@ Registration and sign-in use the FastAPI service. The alumni directory is popula
 | `POST /api/auth/password/forgot` | anyone | Emails a single-use link. Identical reply for registered and unregistered addresses. |
 | `POST /api/auth/password/reset` | holder of the link | Spends the token, sets the new password. |
 | `POST /api/auth/password` | signed-in member | Rotate your own, given the current one. |
+| `POST /api/admin/users/{id}/password-reset` | administrator | Issue a one-time link to hand the member directly. Needs no mail service. |
 
 In the browser: a **Forgot your password?** link on the sign-in card, a reset screen
 that the emailed link lands on at `/?token=…` (the token is read from the query string on any path), and a **Change password**
@@ -87,6 +88,11 @@ Three things worth knowing:
 - **Links are single-use, expire in an hour, and a newer one supersedes any older
   unused one.** Requests are throttled to five per account per hour, and the reply never
   reveals whether an address is registered.
+
+Until Resend is configured, the **Administration** page can issue a reset link for any
+member, which the alumni office hands over in person or by phone. The administrator never
+sees or chooses the password - the member sets it from the link - and the link is built
+from the administrator's own browser origin, not from a server-side header.
 
 Configuration lives in `api/.env.example`: `RESEND_API_KEY`, `MAIL_FROM`, `WEB_BASE_URL`,
 `RESET_TOKEN_TTL_MINUTES`, `RESET_REQUESTS_PER_HOUR`.

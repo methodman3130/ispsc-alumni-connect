@@ -177,13 +177,23 @@ def utc(value: datetime) -> datetime:
     """SQLite hands back naive datetimes; PostgreSQL hands back aware ones."""
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
-def send_email(to: str, subject: str, body: str):
+def mail_unavailable() -> Optional[str]:
+    """Why mail cannot be sent, or None. Deliberately address-independent: this is checked
+    before any account lookup so a misconfigured server answers every address the same way.
+    Answering 503 only for registered addresses would turn the endpoint into a membership
+    oracle, which is exactly what the identical replies elsewhere are there to prevent."""
+    if not RESEND_API_KEY and IS_SERVERLESS:
+        return "Password reset email is not configured. Contact the alumni office."
+    return None
+
+def send_email(to: str, subject: str, body: str) -> bool:
+    """True if handed to the provider. A failure is logged and reported to the caller,
+    never surfaced as a different HTTP status for a registered address."""
     if not RESEND_API_KEY:
-        # Silently not sending a password reset in production is worse than failing loudly.
-        if IS_SERVERLESS:
-            raise HTTPException(503, "Password reset email is not configured. Contact the alumni office.")
+        # Silently not sending a password reset in production is worse than failing loudly,
+        # which is what mail_unavailable() is for; in development the link goes to the log.
         logger.warning("No RESEND_API_KEY set - email not sent. To %s | %s\n%s", to, subject, body)
-        return
+        return False
     payload = json.dumps({"from": MAIL_FROM, "to": [to], "subject": subject, "text": body}).encode()
     call = urllib.request.Request(
         "https://api.resend.com/emails", data=payload, method="POST",
@@ -191,9 +201,10 @@ def send_email(to: str, subject: str, body: str):
     try:
         with urllib.request.urlopen(call, timeout=12) as response:
             response.read()
+        return True
     except (urllib.error.URLError, TimeoutError) as error:
         logger.error("Reset email to %s failed: %s", to, error)
-        raise HTTPException(502, "The reset email could not be sent. Please try again shortly.") from error
+        return False
 class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     email: EmailStr
@@ -279,6 +290,9 @@ def hash_token(raw: str) -> str: return hashlib.sha256(raw.encode("utf-8")).hexd
 def forgot_password(data: ForgotPasswordIn, db: Session=Depends(db_session)):
     """Always answers the same, whether or not the address is registered: a
     different reply here would turn this endpoint into a membership oracle."""
+    unavailable = mail_unavailable()
+    if unavailable:
+        raise HTTPException(503, unavailable)
     reply = {"detail": "If that email belongs to an alumni account, a reset link is on its way."}
     alum = db.scalar(select(Alumni).where(Alumni.email == data.email))
     if not alum:
@@ -480,6 +494,24 @@ def apply_opportunity(opportunity_id: int, data: ApplicationIn, db: Session=Depe
         raise HTTPException(409, "You have already applied for this opportunity")
     db.add(OpportunityApplication(opportunity_id=opportunity_id, alumni_id=user.id, note=data.note.strip()))
     db.commit(); return opportunity_public(row, user.id, db)
+@app.post("/api/admin/users/{alumni_id}/password-reset")
+def admin_issue_reset(alumni_id: int, db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)):
+    """Issues a one-time reset token the administrator hands to the member directly, so a
+    forgotten password can be fixed with no mail service at all. The administrator never
+    sees or chooses the password: the member sets it from the link. Only the SHA-256 of
+    the token is stored, exactly as for an emailed link."""
+    member = db.get(Alumni, alumni_id)
+    if not member: raise HTTPException(404, "Alumni profile not found")
+    for row in db.scalars(select(PasswordReset).where(PasswordReset.alumni_id == member.id, PasswordReset.used_at.is_(None))).all():
+        row.used_at = datetime.now(timezone.utc)
+    raw = secrets.token_urlsafe(32)
+    expires = datetime.now(timezone.utc) + timedelta(minutes=RESET_TOKEN_TTL_MINUTES)
+    db.add(PasswordReset(alumni_id=member.id, token_hash=hash_token(raw), expires_at=expires))
+    db.commit()
+    logger.info("Administrator %s issued a reset link for alumni %s", admin.id, member.id)
+    return {"token": raw, "expires_at": expires, "expires_in_minutes": RESET_TOKEN_TTL_MINUTES,
+            "member": {"id": member.id, "name": member.name, "email": member.email}}
+
 @app.get("/api/admin/batches")
 def admin_batches(db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)):
     rows = db.execute(

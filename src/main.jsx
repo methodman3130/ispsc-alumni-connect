@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Bell, ShieldAlert, Trash2,  BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, GraduationCap, House, Layers3, LogOut, Mail, MapPin, Menu, MessageCircle, Search, Settings, KeyRound, ShieldCheck, Sparkles, UserPlus, UsersRound, X } from 'lucide-react'
+import { ArrowLeft, Bell, Copy, KeyRound as KeyIcon, ShieldAlert, Trash2,  BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, GraduationCap, House, Layers3, LogOut, Mail, MapPin, Menu, MessageCircle, Search, Settings, KeyRound, ShieldCheck, Sparkles, UserPlus, UsersRound, X } from 'lucide-react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 
@@ -195,6 +195,29 @@ function SettingsPage({ user, headers, onUpdated, onRenewed }) {
   return <section className="page-stack"><div className="section-title"><div><span className="eyebrow">ACCOUNT PREFERENCES</span><h1>Settings</h1><p>Choose how your profile appears to the alumni community.</p></div></div><FeatureForm title="Directory visibility" onSubmit={save}><label className="field"><span>Who can find you in the directory and in your batch circle?</span><select value={visibility} onChange={(e) => setVisibility(e.target.value)}><option value="alumni">All signed-in alumni</option><option value="private">Only me (hide my profile)</option></select></label><button className="primary-button small" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>{error && <p className="error-box">{error}</p>}{notice && <p className="success-note">{notice}</p>}</FeatureForm><ChangePassword headers={headers} onRenewed={onRenewed} /></section>
 }
 
+function AdminPasswordReset({ headers }) {
+  const [people, setPeople] = useState([]); const [choice, setChoice] = useState(''); const [issued, setIssued] = useState(null)
+  const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [copied, setCopied] = useState(false)
+  useEffect(() => { request('/alumni', { headers }).then(setPeople).catch((reason) => setError(reason.message)) }, [])
+  // Built from this browser's own origin, never from a server-side Host header.
+  const link = issued ? `${window.location.origin}/?token=${issued.token}` : ''
+  async function issue(event) {
+    event.preventDefault(); setBusy(true); setError(''); setIssued(null); setCopied(false)
+    try { setIssued(await request(`/admin/users/${choice}/password-reset`, { method: 'POST', headers })) }
+    catch (reason) { setError(reason.message) } finally { setBusy(false) }
+  }
+  async function copy() { try { await navigator.clipboard.writeText(link); setCopied(true) } catch { setCopied(false) } }
+  return <section className="content-card">
+    <div className="card-heading"><div><h2>Reset a member's password</h2><p>Issue a one-time link and give it to the member directly. Works without email.</p></div></div>
+    <form className="reset-issue" onSubmit={issue}>
+      <select required value={choice} onChange={(event) => { setChoice(event.target.value); setIssued(null) }}><option value="">Choose a member</option>{people.map((person) => <option key={person.id} value={person.id}>{person.name}{person.batch_year ? ` · Batch ${person.batch_year}` : ''}</option>)}</select>
+      <button className="primary-button small" disabled={busy || !choice}>{busy ? 'Issuing…' : 'Issue reset link'}</button>
+    </form>
+    {error && <p className="error-box">{error}</p>}
+    {issued && <div className="issued-link"><b>One-time link for {issued.member.name}</b><code>{link}</code><div className="issued-actions"><button className="connect-button" type="button" onClick={copy}><Copy size={14} /> {copied ? 'Copied' : 'Copy link'}</button><small>Single use · expires in {issued.expires_in_minutes} minutes · they choose the new password</small></div></div>}
+  </section>
+}
+
 function AdminBatches({ headers, user }) {
   const [data, setData] = useState({ batches: [], without_batch: 0 }); const [confirm, setConfirm] = useState({}); const [busy, setBusy] = useState(0)
   const [notice, setNotice] = useState(''); const [error, setError] = useState('')
@@ -221,6 +244,7 @@ function AdminBatches({ headers, user }) {
         <button className="danger-button" disabled={String(confirm[item.year] || '') !== String(item.year) || busy === item.year} onClick={() => remove(item.year)}><Trash2 size={15} /> {busy === item.year ? 'Removing…' : 'Delete batch'}</button>
       </article>) : <EmptyPanel icon={UsersRound} title="No batches yet" text="Batches appear once members record a graduation year." />}
     </section>
+    <AdminPasswordReset headers={headers} />
   </section>
 }
 

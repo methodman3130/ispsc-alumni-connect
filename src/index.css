@@ -118,3 +118,13 @@ button:disabled { cursor: not-allowed; }
 .group-heading b { color: #16503a; font-size: .8rem; }
 .group-heading small { color: #83968e; font-size: .68rem; font-weight: 700; }
 .connection-group .person-row:first-of-type { border-top: 0; }
+
+/* Administrator-issued reset links */
+.reset-issue { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; padding-top: 4px; }
+.reset-issue select { flex: 1; min-width: 220px; height: 40px; border: 1px solid #dbe5de; border-radius: 8px; padding: 0 10px; color: #1f4637; font-size: .78rem; background: #fff; }
+.issued-link { display: grid; gap: 8px; margin-top: 13px; padding: 13px 15px; border: 1px solid #cfe4d6; border-radius: 10px; background: #f3faf5; }
+.issued-link b { color: #16503a; font-size: .8rem; }
+.issued-link code { overflow-wrap: anywhere; padding: 9px 11px; border: 1px solid #dceade; border-radius: 7px; color: #1f4637; font-size: .73rem; background: #fff; }
+.issued-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.issued-actions .connect-button { margin-left: 0; }
+.issued-actions small { color: #6d8479; font-size: .69rem; }
