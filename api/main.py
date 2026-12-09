@@ -293,7 +293,10 @@ def forgot_password(data: ForgotPasswordIn, db: Session=Depends(db_session)):
     raw = secrets.token_urlsafe(32)
     db.add(PasswordReset(alumni_id=alum.id, token_hash=hash_token(raw), expires_at=datetime.now(timezone.utc) + timedelta(minutes=RESET_TOKEN_TTL_MINUTES)))
     db.commit()
-    link = f"{WEB_BASE_URL}/reset-password?token={raw}"
+    # The root form is used deliberately: /reset-password depends on an SPA rewrite,
+    # and a reset link that 404s is a dead end for the member. The app reads the token
+    # from the query string on either path.
+    link = f"{WEB_BASE_URL}/?token={raw}"
     send_email(alum.email, "Reset your ISPSC Alumni Connect password",
         f"Hello {alum.name},\n\nUse the link below to choose a new password. "
         f"It can be used once and expires in {RESET_TOKEN_TTL_MINUTES} minutes.\n\n{link}\n\n"

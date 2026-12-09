@@ -53,6 +53,11 @@ never from the request's `Host` header — an attacker who can set that header c
 otherwise point the link at their own site and harvest the token when the member
 clicked it. Set it, or links will point at `localhost`.
 
+Links are sent in the form `https://your-site/?token=…`. The app also serves the reset
+screen at `/reset-password?token=…` via a rewrite in `vercel.json`, but the root form is
+what is emailed, because a reset link that depends on a rewrite is a dead end for the
+member if the rewrite is ever lost.
+
 Create a Resend account, add a sending domain, and publish the SPF and DKIM records
 it gives you. Until a domain is verified, Resend's `onboarding@resend.dev` sender
 delivers **only** to the address registered on the Resend account — enough to test
