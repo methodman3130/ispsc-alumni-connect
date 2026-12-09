@@ -94,7 +94,57 @@ function Batches({ batches, user, connectionMap, onConnect, onAccept, headers, s
   </section>
 }
 
-function Connections({ connections, onAccept }) { const incoming = connections.filter((item) => item.status === 'pending' && item.direction === 'incoming'); const outgoing = connections.filter((item) => item.status === 'pending' && item.direction === 'outgoing'); const accepted = connections.filter((item) => item.status === 'accepted'); return <section className="page-stack"><div className="section-title"><div><span className="eyebrow">YOUR NETWORK</span><h1>Connections</h1><p>Manage your alumni network and stay in touch.</p></div></div>{incoming.length > 0 && <section className="content-card"><div className="card-heading"><div><h2>Connection requests</h2><p>People who want to connect with you.</p></div></div>{incoming.map((item) => <article className="person-row" key={item.id}><Avatar person={item.alumni} /><div><b>{item.alumni.name}</b><span>{item.alumni.degree || 'ISPSC Graduate'}</span></div><ConnectButton person={item.alumni} state={{ ...item, incoming: true }} onAccept={onAccept} /></article>)}</section>}{outgoing.length > 0 && <section className="content-card"><div className="card-heading"><div><h2>Requests you sent</h2><p>Waiting for the other alumnus to accept.</p></div></div>{outgoing.map((item) => <article className="person-row" key={item.id}><Avatar person={item.alumni} /><div><b>{item.alumni.name}</b><span>{item.alumni.degree || 'ISPSC Graduate'}</span></div><span className="pending">Request sent</span></article>)}</section>}<section className="content-card"><div className="card-heading"><div><h2>Your connections</h2><p>{accepted.length} accepted alumni connection{accepted.length === 1 ? '' : 's'}.</p></div></div>{accepted.length ? accepted.map((item) => <article className="person-row" key={item.id}><Avatar person={item.alumni} /><div><b>{item.alumni.name}</b><span>{item.alumni.job_title || item.alumni.degree || 'ISPSC Graduate'}</span></div><span className="connected"><ShieldCheck size={14} /> Connected</span></article>) : <EmptyPanel icon={UserPlus} title="Start building your network" text="Visit the directory to find and connect with fellow graduates." />}</section></section> }
+function personLine(person) {
+  const bits = [person.degree || 'ISPSC Graduate']
+  if (person.batch_year) bits.push(`Class of ${person.batch_year}`)
+  return bits.join(' \u00b7 ')
+}
+function ConnectionRow({ person, trailing }) { return <article className="person-row"><Avatar person={person} /><div><b>{person.name}</b><span>{personLine(person)}</span></div>{trailing}</article> }
+
+function Connections({ connections, user, onAccept }) {
+  const [groupBy, setGroupBy] = useState('batch')
+  const incoming = connections.filter((item) => item.status === 'pending' && item.direction === 'incoming')
+  const outgoing = connections.filter((item) => item.status === 'pending' && item.direction === 'outgoing')
+  const accepted = connections.filter((item) => item.status === 'accepted')
+
+  // Grouped by graduating year or by degree programme. Your own group leads, because
+  // that is the one you look for first; the rest follow in a stable order, with the
+  // "not recorded" bucket last so an incomplete profile never tops the list.
+  const groups = useMemo(() => {
+    const keyOf = (person) => groupBy === 'batch' ? (person.batch_year ? String(person.batch_year) : '') : (person.degree || '')
+    const mine = groupBy === 'batch' ? (user.batch_year ? String(user.batch_year) : '') : (user.degree || '')
+    const buckets = new Map()
+    for (const item of accepted) {
+      const key = keyOf(item.alumni)
+      if (!buckets.has(key)) buckets.set(key, [])
+      buckets.get(key).push(item)
+    }
+    return [...buckets.entries()].map(([key, items]) => ({
+      key,
+      label: key ? (groupBy === 'batch' ? `Batch ${key}` : key) : (groupBy === 'batch' ? 'No batch year recorded' : 'No program recorded'),
+      mine: Boolean(key) && key === mine,
+      items: items.slice().sort((a, b) => a.alumni.name.localeCompare(b.alumni.name)),
+    })).sort((a, b) => {
+      if (a.mine !== b.mine) return a.mine ? -1 : 1
+      if (Boolean(a.key) !== Boolean(b.key)) return a.key ? -1 : 1
+      return groupBy === 'batch' ? Number(b.key) - Number(a.key) : a.key.localeCompare(b.key)
+    })
+  }, [accepted, groupBy, user.batch_year, user.degree])
+
+  return <section className="page-stack">
+    <div className="section-title"><div><span className="eyebrow">YOUR NETWORK</span><h1>Connections</h1><p>Manage your alumni network and stay in touch.</p></div><span className="member-count">{accepted.length} connection{accepted.length === 1 ? '' : 's'}</span></div>
+    {incoming.length > 0 && <section className="content-card"><div className="card-heading"><div><h2>Connection requests</h2><p>People who want to connect with you.</p></div></div>{incoming.map((item) => <ConnectionRow key={item.id} person={item.alumni} trailing={<button className="connect-button" onClick={() => onAccept(item.id)}>Accept</button>} />)}</section>}
+    {outgoing.length > 0 && <section className="content-card"><div className="card-heading"><div><h2>Requests you sent</h2><p>Waiting for the other alumnus to accept.</p></div></div>{outgoing.map((item) => <ConnectionRow key={item.id} person={item.alumni} trailing={<span className="pending">Request sent</span>} />)}</section>}
+    <section className="content-card">
+      <div className="card-heading"><div><h2>Your connections</h2><p>{accepted.length} accepted connection{accepted.length === 1 ? '' : 's'}, grouped by {groupBy === 'batch' ? 'graduating year' : 'degree program'}.</p></div>
+        <div className="group-toggle"><button className={groupBy === 'batch' ? 'active' : ''} onClick={() => setGroupBy('batch')}>By batch</button><button className={groupBy === 'program' ? 'active' : ''} onClick={() => setGroupBy('program')}>By program</button></div></div>
+      {accepted.length ? groups.map((group) => <div className="connection-group" key={group.key || 'unrecorded'}>
+        <header className="group-heading"><b>{group.label}{group.mine ? ' \u00b7 yours' : ''}</b><small>{group.items.length} connection{group.items.length === 1 ? '' : 's'}</small></header>
+        {group.items.map((item) => <ConnectionRow key={item.id} person={item.alumni} trailing={<span className="connected"><ShieldCheck size={14} /> Connected</span>} />)}
+      </div>) : <EmptyPanel icon={UserPlus} title="Start building your network" text="Visit the directory or your batch circle to find and connect with fellow graduates." />}
+    </section>
+  </section>
+}
 
 function Dashboard({ alumni, user, connections, connectionMap, events, opportunities, batchCount, onConnect, onAccept, setPage }) {
   const accepted = connections.filter((item) => item.status === 'accepted').length
@@ -199,7 +249,7 @@ function AppShell({ session, onLogout, onUserUpdated, onRenewed }) {
   const content = page === 'dashboard' ? <Dashboard alumni={alumni} user={member} connections={connections} connectionMap={connectionMap} events={events} opportunities={opportunities} batchCount={batchCount} onConnect={connect} onAccept={accept} setPage={setPage} />
     : page === 'directory' ? <Directory alumni={alumni} user={member} connectionMap={connectionMap} onConnect={connect} onAccept={accept} />
     : page === 'batches' ? <Batches batches={batches} user={member} connectionMap={connectionMap} onConnect={connect} onAccept={accept} headers={headers} setPage={setPage} />
-    : page === 'connections' ? <Connections connections={connections} onAccept={accept} />
+    : page === 'connections' ? <Connections connections={connections} user={member} onAccept={accept} />
     : page === 'messages' ? <Messages alumni={alumni} user={member} headers={headers} />
     : page === 'groups' ? <Groups headers={headers} />
     : page === 'events' ? <Events headers={headers} onChanged={setEvents} />

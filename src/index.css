@@ -107,3 +107,14 @@ button:disabled { cursor: not-allowed; }
 .danger-button:enabled:hover { color: #fff; background: #b03636; border-color: #b03636; }
 .danger-button:disabled { opacity: .5; }
 @media (max-width: 800px) { .admin-row { flex-wrap: wrap; } .confirm-input { flex: 1; width: auto; } }
+
+/* Connections grouped by batch or program */
+.group-toggle { display: inline-flex; gap: 2px; height: min-content; padding: 2px; border: 1px solid #dbe5de; border-radius: 9px; background: #f6faf7; }
+.group-toggle button { border: 0; border-radius: 7px; padding: 6px 11px; color: #577266; font-size: .72rem; font-weight: 700; background: transparent; }
+.group-toggle button.active { color: #075b3d; background: #fff; box-shadow: 0 1px 3px #123d2118; }
+.connection-group + .connection-group { margin-top: 13px; }
+.group-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 10px 0 4px; border-top: 2px solid #e3ede6; }
+.connection-group:first-of-type .group-heading { border-top: 0; padding-top: 2px; }
+.group-heading b { color: #16503a; font-size: .8rem; }
+.group-heading small { color: #83968e; font-size: .68rem; font-weight: 700; }
+.connection-group .person-row:first-of-type { border-top: 0; }
