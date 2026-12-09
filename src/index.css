@@ -79,3 +79,14 @@ button:disabled { cursor: not-allowed; }
 .link-button { justify-self: end; border: 0; padding: 0; color: #087149; font-size: .78rem; font-weight: 700; background: none; }
 .link-button:hover { text-decoration: underline; }
 .primary-button.wide { width: 100%; gap: 7px; margin-top: 26px; }
+
+/* ISPSC seal */
+.logo-mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
+/* The seal carries fine detail (the lettered ring), so the brand marks are larger
+   than the generic icon they replaced - below about 56px the ring turns to mush. */
+.auth-brand .logo-mark { width: 72px; height: 72px; border-radius: 18px; padding: 6px; background: #fff; }
+.sidebar-brand .logo-mark { width: 44px; height: 44px; padding: 3px; background: #fff; }
+@media (max-width: 800px) { .auth-brand .logo-mark { width: 58px; height: 58px; border-radius: 15px; } }
+.splash .logo-mark { width: 72px; height: 72px; padding: 5px; background: #fff; }
+.mobile-seal { display: inline-grid; width: 24px; height: 24px; place-items: center; }
+.mobile-seal img { width: 100%; height: 100%; object-fit: contain; }

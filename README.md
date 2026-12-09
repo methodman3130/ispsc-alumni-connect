@@ -4,6 +4,13 @@ A responsive alumni community platform for finding classmates, seeing where grad
 
 For member-facing instructions, see the [User Manual](USER_MANUAL.md).
 
+## Branding
+
+The ISPSC seal is served from `public/ispsc-logo.png` and used for the sign-in mark, the
+sidebar, the mobile top bar, the session splash, the favicon and the Apple touch icon.
+The brand marks are deliberately larger than the generic icon they replaced: the seal's
+lettered outer ring turns to mush below about 56px.
+
 ## Stack
 - **Frontend:** React 18, Vite, Tailwind CSS, Lucide icons
 - **Backend:** FastAPI, SQLAlchemy, PostgreSQL / Neon
