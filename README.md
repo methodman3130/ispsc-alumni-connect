@@ -62,7 +62,7 @@ Registration and sign-in use the FastAPI service. The alumni directory is popula
 | `POST /api/auth/password` | signed-in member | Rotate your own, given the current one. |
 
 In the browser: a **Forgot your password?** link on the sign-in card, a reset screen
-that the emailed link lands on at `/?token=…`, and a **Change password**
+that the emailed link lands on at `/?token=…` (the token is read from the query string on any path), and a **Change password**
 form in Settings.
 
 Three things worth knowing:

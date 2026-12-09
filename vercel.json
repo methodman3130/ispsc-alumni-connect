@@ -18,13 +18,6 @@
       }
     },
     {
-      "source": "/reset-password",
-      "destination": {
-        "service": "app",
-        "path": "/"
-      }
-    },
-    {
       "source": "/(.*)",
       "destination": {
         "service": "app"

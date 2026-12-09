@@ -53,10 +53,11 @@ never from the request's `Host` header — an attacker who can set that header c
 otherwise point the link at their own site and harvest the token when the member
 clicked it. Set it, or links will point at `localhost`.
 
-Links are sent in the form `https://your-site/?token=…`. The app also serves the reset
-screen at `/reset-password?token=…` via a rewrite in `vercel.json`, but the root form is
-what is emailed, because a reset link that depends on a rewrite is a dead end for the
-member if the rewrite is ever lost.
+Links are sent in the form `https://your-site/?token=…`, which the app reads on any
+path. Note that `/reset-password` is **not** served: this project's `vercel.json` routes
+unknown paths to the Vite service, which serves static files with no SPA fallback, so
+that path returns Vercel's own 404. Nothing emailed depends on it. If you later want the
+tidier URL, it needs a real `reset-password.html` build entry rather than a rewrite.
 
 Create a Resend account, add a sending domain, and publish the SPF and DKIM records
 it gives you. Until a domain is verified, Resend's `onboarding@resend.dev` sender
