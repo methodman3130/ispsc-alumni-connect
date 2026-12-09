@@ -37,6 +37,18 @@ Set `VITE_API_URL=http://localhost:8000/api` in `.env.local` for local developme
 
 The first backend request automatically creates the database tables. For production teams, use Alembic migrations before launch.
 
+## Batch circles
+
+Every alumnus who records the same `batch_year` on their profile is automatically in
+the same class circle — no invitation or approval step. The **Batches** page lists
+every graduating year in the community and opens any year's roster; your own year is
+highlighted. Setting or changing the batch year on the Profile page moves you between
+circles immediately.
+
+Endpoints: `GET /api/batches` (years with member counts) and `GET /api/batches/{year}`
+(that year's roster). Both honour the `directory_visible` setting — a member who has
+chosen "Only me" is hidden from other people's views but still sees their own circle.
+
 ## Access control
 
 Registration and sign-in use the FastAPI service. The alumni directory is populated from the database for authenticated users; it is not a static demo list. An administrator account can be created by updating a user's role in the database to `admin`.

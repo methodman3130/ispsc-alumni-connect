@@ -48,3 +48,31 @@ button:disabled { cursor: not-allowed; }
 .feature-form{background:#fff;border:1px solid #dfe9df;border-radius:16px;padding:20px;display:grid;gap:12px;box-shadow:0 5px 16px rgba(16,62,40,.05)}
 .feature-form h2{margin:0;font-size:1.05rem;color:#143b29}.feature-form input,.feature-form select,.feature-form textarea{width:100%;box-sizing:border-box;border:1px solid #cbd8cf;border-radius:9px;padding:11px 12px;background:#fff;color:#173326;font:inherit}.feature-form textarea{min-height:88px;resize:vertical}.feature-form .primary-button{justify-self:start}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.feature-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:15px}.feature-grid .content-card{display:flex;flex-direction:column;align-items:flex-start;gap:8px}.feature-grid .content-card h2{margin:0;font-size:1.08rem}.feature-grid .content-card p{margin:0;color:#66766c;line-height:1.45}.message-list{display:grid;gap:9px}.message-bubble{max-width:78%;padding:11px 14px;border-radius:12px;background:#eff6ef;border:1px solid #d7e6d8}.message-bubble.outgoing{margin-left:auto;background:#e0f0e3}.message-bubble b{font-size:.84rem}.message-bubble p{margin:4px 0;color:#1d3528;white-space:pre-wrap}.message-bubble small{color:#68786d;font-size:.72rem}.success-note{margin:0;color:#16703d;font-weight:700}
 @media(max-width:600px){.form-grid{grid-template-columns:1fr}.feature-form{padding:16px}.message-bubble{max-width:92%}}
+
+/* Batch circles, working filters, notification panel, session splash */
+.splash { display: grid; min-height: 100vh; place-content: center; justify-items: center; gap: 14px; background: #f6f8f4; }
+.splash p { margin: 0; color: #5d7a6d; font-size: .85rem; font-weight: 700; }
+.filter-select { height: 40px; border: 1px solid #dbe5de; border-radius: 8px; padding: 0 9px; color: #547066; font-size: .73rem; background: #fff; max-width: 190px; }
+.filter-select:focus { outline: 0; border-color: #19734b; box-shadow: 0 0 0 3px #d5eadc; }
+.batch-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 10px; }
+.batch-chip { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid #dde7e0; border-radius: 11px; text-align: left; color: #22503f; background: #fbfdfa; transition: .18s; }
+.batch-chip:hover { border-color: #9ccbae; background: #f1f8f3; transform: translateY(-1px); }
+.batch-chip b { font-size: .88rem; letter-spacing: -.02em; }
+.batch-chip small { color: #748b80; font-size: .68rem; font-weight: 600; }
+.batch-chip.mine { border-color: #d8a928; background: #fff8e6; }
+.batch-chip.mine small { color: #a37c12; }
+.batch-chip.active { border-color: #087149; color: #075b3d; background: #dff0e3; box-shadow: 0 0 0 3px #d5eadc; }
+.batch-chip.active small { color: #3c7259; }
+.bell-wrap { position: relative; display: flex; }
+.bell-wrap > button { position: relative; border: 0; color: #24483c; background: none; }
+.bell-wrap > button i { position: absolute; width: 7px; height: 7px; top: 1px; right: 0; border-radius: 50%; background: #d8a928; }
+.bell-backdrop { position: fixed; inset: 0; z-index: 8; }
+.bell-panel { position: absolute; z-index: 9; top: 34px; right: 0; width: min(330px, calc(100vw - 32px)); padding: 14px 16px; border: 1px solid #e1e9e3; border-radius: 12px; background: #fff; box-shadow: 0 14px 34px #123d2126; }
+.bell-panel header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 8px; color: #123e30; font-size: .9rem; }
+.bell-panel header button { border: 0; color: #6a8176; background: none; }
+.bell-panel .person-row:first-of-type { border-top: 0; }
+.bell-empty { margin: 14px 0; color: #768c82; font-size: .78rem; text-align: center; }
+.bell-panel footer { padding-top: 10px; margin-top: 4px; border-top: 1px solid #edf1ee; text-align: right; }
+.form-hint { display: flex; align-items: center; gap: 6px; margin: -4px 0 0; color: #768c82; font-size: .72rem; }
+.form-hint svg { color: #a37c12; }
+@media (max-width: 800px) { .filter-select { max-width: 100%; flex: 1; } .batch-chips { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); } }

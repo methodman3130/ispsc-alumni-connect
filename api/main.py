@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, or_, select
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, func, or_, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -201,14 +201,35 @@ def me(user: Alumni=Depends(current_user)): return private(user)
 def update_me(data: ProfileUpdate, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
     for k,v in data.model_dump(exclude_unset=True).items(): setattr(user,k,v)
     db.commit(); db.refresh(user); return private(user)
+def visible_to(user: Alumni):
+    """Private profiles stay hidden from everyone except their owner."""
+    return or_(Alumni.directory_visible != "private", Alumni.id == user.id)
+
 @app.get("/api/alumni")
-def directory(q: str="", batch: Optional[int]=None, db: Session=Depends(db_session), _: Alumni=Depends(current_user)):
-    stmt=select(Alumni).where(Alumni.directory_visible != "private")
+def directory(q: str="", batch: Optional[int]=None, degree: str="", db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
+    stmt=select(Alumni).where(visible_to(user))
     if batch: stmt=stmt.where(Alumni.batch_year==batch)
+    if degree: stmt=stmt.where(Alumni.degree.ilike(f"%{degree}%"))
     if q:
         term=f"%{q.lower()}%"
-        stmt=stmt.where((Alumni.name.ilike(term)) | (Alumni.degree.ilike(term)) | (Alumni.job_title.ilike(term)) | (Alumni.company.ilike(term)))
-    return [public(a) for a in db.scalars(stmt.order_by(Alumni.name).limit(100)).all()]
+        stmt=stmt.where((Alumni.name.ilike(term)) | (Alumni.degree.ilike(term)) | (Alumni.major.ilike(term)) | (Alumni.job_title.ilike(term)) | (Alumni.company.ilike(term)) | (Alumni.location.ilike(term)))
+    return [public(a) for a in db.scalars(stmt.order_by(Alumni.name).limit(500)).all()]
+
+@app.get("/api/batches")
+def batch_list(db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
+    """Every graduation year that has members, newest first. Membership is automatic:
+    sharing a batch year is what puts two alumni in the same circle."""
+    rows = db.execute(
+        select(Alumni.batch_year, func.count(Alumni.id))
+        .where(visible_to(user), Alumni.batch_year.is_not(None))
+        .group_by(Alumni.batch_year).order_by(Alumni.batch_year.desc())
+    ).all()
+    return [{"year": year, "member_count": count, "mine": year == user.batch_year} for year, count in rows]
+
+@app.get("/api/batches/{year}")
+def batch_circle(year: int, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
+    people = db.scalars(select(Alumni).where(visible_to(user), Alumni.batch_year == year).order_by(Alumni.name)).all()
+    return {"year": year, "mine": year == user.batch_year, "member_count": len(people), "members": [public(a) for a in people]}
 @app.get("/api/connections")
 def connections(db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
     rows = db.scalars(select(Connection).where(or_(Connection.requester_id == user.id, Connection.recipient_id == user.id)).order_by(Connection.created_at.desc())).all()
