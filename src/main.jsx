@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Bell, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, GraduationCap, House, Layers3, LogOut, Mail, MapPin, Menu, MessageCircle, Search, Settings, ShieldCheck, Sparkles, UserPlus, UsersRound, X } from 'lucide-react'
+import { ArrowLeft, Bell, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, GraduationCap, House, Layers3, LogOut, Mail, MapPin, Menu, MessageCircle, Search, Settings, KeyRound, ShieldCheck, Sparkles, UserPlus, UsersRound, X } from 'lucide-react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 
@@ -31,11 +31,35 @@ function FeatureForm({ children, onSubmit, title }) { return <form className="fe
 function ConnectButton({ person, state, onConnect, onAccept }) { if (state?.status === 'accepted') return <span className="connected"><ShieldCheck size={14} /> Connected</span>; if (state?.incoming) return <button className="connect-button" onClick={() => onAccept(state.id)}>Accept</button>; if (state?.status === 'pending') return <span className="pending">Request sent</span>; return <button className="connect-button" onClick={() => onConnect(person.id)}><UserPlus size={15} /> Connect</button> }
 function PersonCard({ person, connectionMap, onConnect, onAccept }) { return <article className="person-card"><Avatar person={person} /><div className="person-details"><b>{person.name}</b><span>{person.degree || 'ISPSC Graduate'}{person.batch_year ? ` · Class of ${person.batch_year}` : ''}</span><small>{person.job_title || 'Alumni member'}{person.company ? ` at ${person.company}` : ''}</small></div><ConnectButton person={person} state={connectionMap[person.id]} onConnect={onConnect} onAccept={onAccept} /></article> }
 
-function Auth({ onAuthenticated }) {
+function AuthLayout({ children }) {
+  return <main className="auth-page"><section className="auth-visual"><div className="leaf leaf-one" /><div className="leaf leaf-two" /><div className="auth-brand"><span className="logo-mark"><GraduationCap /></span><strong>ISPSC Alumni Connect</strong></div><div className="auth-copy"><div className="gold-line" /><h1>Good to see you again.</h1><p>Your alumni community is waiting for you.</p></div><div className="campus"><Building2 size={92} /><span /></div></section><section className="auth-form-wrap"><div className="auth-form">{children}</div></section></main>
+}
+
+function ForgotPassword({ onBack }) {
+  const [email, setEmail] = useState(''); const [sent, setSent] = useState(false); const [error, setError] = useState(''); const [saving, setSaving] = useState(false)
+  async function submit(event) { event.preventDefault(); setSaving(true); setError(''); try { await request('/auth/password/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }); setSent(true) } catch (reason) { setError(reason.message) } finally { setSaving(false) } }
+  if (sent) return <AuthLayout><div className="eyebrow">CHECK YOUR INBOX</div><h2>On its way</h2><p>If that email belongs to an alumni account, a reset link is on its way. The link can be used once and expires in an hour.</p><button className="primary-button wide" onClick={onBack}><ArrowLeft size={16} /> Back to sign in</button></AuthLayout>
+  return <AuthLayout><div className="eyebrow">FORGOTTEN PASSWORD</div><h2>Reset your password</h2><p>Enter the email address on your alumni profile and we will send you a link to choose a new password.</p><form onSubmit={submit}><Field label="Email address" icon={Mail} type="email" required value={email} onChange={(event) => setEmail(event.target.value)} />{error && <p className="error-box">{error}</p>}<button className="primary-button" disabled={saving}>{saving ? 'Sending…' : 'Send reset link'}</button></form><p className="switch-auth"><button type="button" onClick={onBack}>Back to sign in</button></p></AuthLayout>
+}
+
+function ResetPassword({ token, onDone }) {
+  const [form, setForm] = useState({ password: '', confirm: '' }); const [error, setError] = useState(''); const [saving, setSaving] = useState(false); const [done, setDone] = useState(false)
+  const set = (key) => (event) => setForm({ ...form, [key]: event.target.value })
+  async function submit(event) {
+    event.preventDefault(); setError('')
+    if (form.password !== form.confirm) { setError('The two passwords do not match.'); return }
+    setSaving(true)
+    try { await request('/auth/password/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, password: form.password }) }); setDone(true) } catch (reason) { setError(reason.message) } finally { setSaving(false) }
+  }
+  if (done) return <AuthLayout><div className="eyebrow">ALL SET</div><h2>Password changed</h2><p>Your password has been changed and any other signed-in sessions have been ended. You can sign in with your new password now.</p><button className="primary-button wide" onClick={onDone}>Go to sign in</button></AuthLayout>
+  return <AuthLayout><div className="eyebrow">CHOOSE A NEW PASSWORD</div><h2>Set your password</h2><p>Pick a new password of at least 8 characters for your alumni account.</p><form onSubmit={submit}><Field label="New password" icon={KeyRound} type="password" required minLength="8" maxLength="72" value={form.password} onChange={set('password')} /><Field label="Confirm new password" icon={KeyRound} type="password" required minLength="8" maxLength="72" value={form.confirm} onChange={set('confirm')} />{error && <p className="error-box">{error}</p>}<button className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save new password'}</button></form><p className="switch-auth"><button type="button" onClick={onDone}>Back to sign in</button></p></AuthLayout>
+}
+
+function Auth({ onAuthenticated, onForgot }) {
   const [register, setRegister] = useState(false); const [form, setForm] = useState({ name: '', email: '', password: '', degree: '', batch: '' }); const [error, setError] = useState(''); const [saving, setSaving] = useState(false)
   const set = (key) => (event) => setForm({ ...form, [key]: event.target.value })
   async function submit(event) { event.preventDefault(); setSaving(true); setError(''); try { const body = register ? { ...form, batch: form.batch ? Number(form.batch) : null } : { email: form.email, password: form.password }; onAuthenticated(await request(`/auth/${register ? 'register' : 'login'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })) } catch (reason) { setError(reason.message) } finally { setSaving(false) } }
-  return <main className="auth-page"><section className="auth-visual"><div className="leaf leaf-one" /><div className="leaf leaf-two" /><div className="auth-brand"><span className="logo-mark"><GraduationCap /></span><strong>ISPSC Alumni Connect</strong></div><div className="auth-copy"><div className="gold-line" /><h1>Good to see you again.</h1><p>Your alumni community is waiting for you.</p></div><div className="campus"><Building2 size={92} /><span /></div></section><section className="auth-form-wrap"><div className="auth-form"><div className="eyebrow">{register ? 'WELCOME TO THE COMMUNITY' : 'WELCOME BACK'}</div><h2>{register ? 'Create your alumni profile' : 'Find your people'}</h2><p>{register ? 'Start with a few details. Your batch year puts you straight into your class circle.' : 'Sign in and reconnect with your alumni community.'}</p><form onSubmit={submit}>{register && <><Field label="Full name" required value={form.name} onChange={set('name')} /><div className="two-fields"><Field label="Degree" value={form.degree} onChange={set('degree')} /><Field label="Batch year" type="number" min="1900" max="2100" value={form.batch} onChange={set('batch')} /></div></>}<Field label="Email address" icon={Mail} type="email" required value={form.email} onChange={set('email')} /><Field label="Password" icon={ShieldCheck} type="password" required minLength="8" maxLength="72" value={form.password} onChange={set('password')} />{register && <label className="consent"><input required type="checkbox" /> I consent to my profile appearing in the alumni directory.</label>}{error && <p className="error-box">{error}</p>}<button className="primary-button" disabled={saving}>{saving ? 'Please wait…' : register ? 'Create my profile' : 'Sign in'}</button></form><div className="community-strip"><UsersRound /><span><b>ISPSC Alumni Connect</b><small>Network · Mentor · Collaborate · Give Back</small></span></div><p className="switch-auth">{register ? 'Already have an account?' : 'New to Alumni Connect?'} <button type="button" onClick={() => { setRegister(!register); setError('') }}>{register ? 'Sign in' : 'Register now'}</button></p></div></section></main>
+  return <main className="auth-page"><section className="auth-visual"><div className="leaf leaf-one" /><div className="leaf leaf-two" /><div className="auth-brand"><span className="logo-mark"><GraduationCap /></span><strong>ISPSC Alumni Connect</strong></div><div className="auth-copy"><div className="gold-line" /><h1>Good to see you again.</h1><p>Your alumni community is waiting for you.</p></div><div className="campus"><Building2 size={92} /><span /></div></section><section className="auth-form-wrap"><div className="auth-form"><div className="eyebrow">{register ? 'WELCOME TO THE COMMUNITY' : 'WELCOME BACK'}</div><h2>{register ? 'Create your alumni profile' : 'Find your people'}</h2><p>{register ? 'Start with a few details. Your batch year puts you straight into your class circle.' : 'Sign in and reconnect with your alumni community.'}</p><form onSubmit={submit}>{register && <><Field label="Full name" required value={form.name} onChange={set('name')} /><div className="two-fields"><Field label="Degree" value={form.degree} onChange={set('degree')} /><Field label="Batch year" type="number" min="1900" max="2100" value={form.batch} onChange={set('batch')} /></div></>}<Field label="Email address" icon={Mail} type="email" required value={form.email} onChange={set('email')} /><Field label="Password" icon={ShieldCheck} type="password" required minLength="8" maxLength="72" value={form.password} onChange={set('password')} />{register && <label className="consent"><input required type="checkbox" /> I consent to my profile appearing in the alumni directory.</label>}{!register && <button type="button" className="link-button" onClick={onForgot}>Forgot your password?</button>}{error && <p className="error-box">{error}</p>}<button className="primary-button" disabled={saving}>{saving ? 'Please wait…' : register ? 'Create my profile' : 'Sign in'}</button></form><div className="community-strip"><UsersRound /><span><b>ISPSC Alumni Connect</b><small>Network · Mentor · Collaborate · Give Back</small></span></div><p className="switch-auth">{register ? 'Already have an account?' : 'New to Alumni Connect?'} <button type="button" onClick={() => { setRegister(!register); setError('') }}>{register ? 'Sign in' : 'Register now'}</button></p></div></section></main>
 }
 
 function Directory({ alumni, user, connectionMap, onConnect, onAccept, compact = false }) {
@@ -97,10 +121,25 @@ function Profile({ user, headers, onUpdated }) {
   return <section className="page-stack"><div className="section-title"><div><span className="eyebrow">YOUR ALUMNI PROFILE</span><h1>Profile</h1><p>Keep your alumni and professional details up to date.</p></div></div><FeatureForm title="Edit profile" onSubmit={save}><div className="form-grid"><input value={form.student_number} onChange={set('student_number')} placeholder="Student number" /><input value={form.degree} onChange={set('degree')} placeholder="Degree" /><input value={form.major} onChange={set('major')} placeholder="Major" /><input type="number" min="1900" max="2100" value={form.batch_year} onChange={set('batch_year')} placeholder="Batch year" /><input value={form.job_title} onChange={set('job_title')} placeholder="Current role" /><input value={form.company} onChange={set('company')} placeholder="Company or organization" /><input value={form.location} onChange={set('location')} placeholder="Location" /></div><p className="form-hint"><Sparkles size={14} /> Your batch year decides which class circle you appear in.</p><textarea value={form.bio} onChange={set('bio')} placeholder="A short introduction" /><button className="primary-button small" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>{error && <p className="error-box">{error}</p>}{notice && <p className="success-note">{notice}</p>}</FeatureForm></section>
 }
 
-function SettingsPage({ user, headers, onUpdated }) {
+function ChangePassword({ headers, onRenewed }) {
+  const [form, setForm] = useState({ current_password: '', new_password: '', confirm: '' }), [notice, setNotice] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false)
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value })
+  async function save(e) {
+    e.preventDefault(); setNotice(''); setError('')
+    if (form.new_password !== form.confirm) { setError('The two new passwords do not match.'); return }
+    setSaving(true)
+    try {
+      const data = await request('/auth/password', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ current_password: form.current_password, new_password: form.new_password }) })
+      onRenewed(data); setForm({ current_password: '', new_password: '', confirm: '' }); setNotice('Your password has been changed. Any other signed-in sessions have been ended.')
+    } catch (reason) { setError(reason.message) } finally { setSaving(false) }
+  }
+  return <FeatureForm title="Change password" onSubmit={save}><div className="form-grid"><input type="password" required autoComplete="current-password" value={form.current_password} onChange={set('current_password')} placeholder="Current password" /><input type="password" required minLength="8" maxLength="72" autoComplete="new-password" value={form.new_password} onChange={set('new_password')} placeholder="New password" /><input type="password" required minLength="8" maxLength="72" autoComplete="new-password" value={form.confirm} onChange={set('confirm')} placeholder="Confirm new password" /></div><p className="form-hint"><KeyRound size={14} /> Changing your password signs out every other device.</p><button className="primary-button small" disabled={saving}>{saving ? 'Saving…' : 'Change password'}</button>{error && <p className="error-box">{error}</p>}{notice && <p className="success-note">{notice}</p>}</FeatureForm>
+}
+
+function SettingsPage({ user, headers, onUpdated, onRenewed }) {
   const [visibility, setVisibility] = useState(user.directory_visible || 'alumni'), [notice, setNotice] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false)
   async function save(e) { e.preventDefault(); setSaving(true); setNotice(''); setError(''); try { const data = await request('/me', { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ directory_visible: visibility }) }); onUpdated(data); setNotice('Your directory preference has been saved.') } catch (reason) { setError(reason.message) } finally { setSaving(false) } }
-  return <section className="page-stack"><div className="section-title"><div><span className="eyebrow">ACCOUNT PREFERENCES</span><h1>Settings</h1><p>Choose how your profile appears to the alumni community.</p></div></div><FeatureForm title="Directory visibility" onSubmit={save}><label className="field"><span>Who can find you in the directory and in your batch circle?</span><select value={visibility} onChange={(e) => setVisibility(e.target.value)}><option value="alumni">All signed-in alumni</option><option value="private">Only me (hide my profile)</option></select></label><button className="primary-button small" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>{error && <p className="error-box">{error}</p>}{notice && <p className="success-note">{notice}</p>}</FeatureForm></section>
+  return <section className="page-stack"><div className="section-title"><div><span className="eyebrow">ACCOUNT PREFERENCES</span><h1>Settings</h1><p>Choose how your profile appears to the alumni community.</p></div></div><FeatureForm title="Directory visibility" onSubmit={save}><label className="field"><span>Who can find you in the directory and in your batch circle?</span><select value={visibility} onChange={(e) => setVisibility(e.target.value)}><option value="alumni">All signed-in alumni</option><option value="private">Only me (hide my profile)</option></select></label><button className="primary-button small" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}</button>{error && <p className="error-box">{error}</p>}{notice && <p className="success-note">{notice}</p>}</FeatureForm><ChangePassword headers={headers} onRenewed={onRenewed} /></section>
 }
 
 function Notifications({ requests, onAccept, setPage }) {
@@ -108,7 +147,7 @@ function Notifications({ requests, onAccept, setPage }) {
   return <div className="bell-wrap"><button title="Notifications" onClick={() => setOpen(!open)}><Bell size={20} />{requests.length > 0 && <i />}</button>{open && <><div className="bell-backdrop" onClick={() => setOpen(false)} /><div className="bell-panel"><header><b>Notifications</b><button onClick={() => setOpen(false)}><X size={15} /></button></header>{requests.length ? requests.map((item) => <article className="person-row" key={item.id}><Avatar person={item.alumni} /><div><b>{item.alumni.name}</b><span>wants to connect{item.alumni.batch_year ? ` · Batch ${item.alumni.batch_year}` : ''}</span></div><button className="connect-button" onClick={() => { onAccept(item.id); setOpen(false) }}>Accept</button></article>) : <p className="bell-empty">You are all caught up.</p>}<footer><button className="text-button" onClick={() => { setPage('connections'); setOpen(false) }}>Open connections <ChevronRight size={14} /></button></footer></div></>}</div>
 }
 
-function AppShell({ session, onLogout, onUserUpdated }) {
+function AppShell({ session, onLogout, onUserUpdated, onRenewed }) {
   const { token, user } = session; const [member, setMember] = useState(user); const [page, setPage] = useState('dashboard'); const [menuOpen, setMenuOpen] = useState(false)
   const [alumni, setAlumni] = useState([]); const [connections, setConnections] = useState([]); const [events, setEvents] = useState([]); const [opportunities, setOpportunities] = useState([]); const [batches, setBatches] = useState([])
   const [notice, setNotice] = useState(''); const [error, setError] = useState('')
@@ -134,7 +173,7 @@ function AppShell({ session, onLogout, onUserUpdated }) {
     : page === 'events' ? <Events headers={headers} onChanged={setEvents} />
     : page === 'opportunities' ? <Opportunities headers={headers} onChanged={setOpportunities} />
     : page === 'profile' ? <Profile user={member} headers={headers} onUpdated={updateMember} />
-    : <SettingsPage user={member} headers={headers} onUpdated={updateMember} />
+    : <SettingsPage user={member} headers={headers} onUpdated={updateMember} onRenewed={onRenewed} />
   return <div className="app-shell"><aside className={`sidebar ${menuOpen ? 'open' : ''}`}><div className="sidebar-brand"><span className="logo-mark"><GraduationCap /></span><span><b>ISPSC</b><small>Alumni Connect</small></span><button className="close-menu" onClick={() => setMenuOpen(false)}><X /></button></div><nav>{primaryNav.map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => { setPage(key); setMenuOpen(false) }}><Icon size={18} />{label}{key === 'connections' && incomingRequests.length > 0 && <em>{incomingRequests.length}</em>}</button>)}<div className="nav-separator" />{secondaryNav.map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => { setPage(key); setMenuOpen(false) }}><Icon size={18} />{label}</button>)}</nav><div className="sidebar-user"><Avatar person={member} /><div><b>{member.name}</b><small>{member.batch_year ? `Batch ${member.batch_year}` : member.degree || 'ISPSC Alumni'}</small></div><button onClick={onLogout} title="Sign out"><LogOut size={17} /></button></div></aside>
     <main className="main-area"><header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(true)}><Menu /></button><div className="mobile-brand"><GraduationCap /> ISPSC Alumni Connect</div><div className="top-actions"><Notifications requests={incomingRequests} onAccept={accept} setPage={setPage} /><button className="profile-chip compact" onClick={() => setPage('profile')}><Avatar person={member} /><ChevronDown size={15} /></button></div></header>{notice && <div className="notice" onClick={() => setNotice('')}>{notice} <X size={15} /></div>}{error && <div className="error-box page-error">{error}</div>}<div className="page-content fade-in" key={page}>{content}</div></main>
     <nav className="mobile-nav">{primaryNav.slice(0, 4).map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => setPage(key)}><Icon size={19} /><span>{label}</span></button>)}</nav></div>
@@ -142,7 +181,9 @@ function AppShell({ session, onLogout, onUserUpdated }) {
 
 function App() {
   const stored = useMemo(() => readSession(), [])
+  const resetToken = useMemo(() => { try { return new URLSearchParams(window.location.search).get('token') || '' } catch { return '' } }, [])
   const [session, setSession] = useState(stored); const [restoring, setRestoring] = useState(Boolean(stored))
+  const [view, setView] = useState(resetToken ? 'reset' : 'signin')
   useEffect(() => {
     if (!stored) return
     let active = true
@@ -152,11 +193,17 @@ function App() {
       .finally(() => { if (active) setRestoring(false) })
     return () => { active = false }
   }, [])
-  const start = (data) => { const next = { token: data.access_token, user: data.user }; setSession(next); writeSession(next) }
+  const start = (data) => { const next = { token: data.access_token, user: data.user }; setSession(next); writeSession(next); setView('signin') }
   const stop = () => { setSession(null); writeSession(null) }
+  const renew = (data) => { const next = { token: data.access_token, user: data.user }; setSession(next); writeSession(next) }
+  const leaveReset = () => { try { window.history.replaceState({}, '', '/') } catch { /* history blocked */ } stop(); setView('signin') }
   const update = (user) => { setSession((current) => { if (!current) return current; const next = { ...current, user }; writeSession(next); return next }) }
+  // A reset link wins over an existing session: the token it carries is about to
+  // invalidate that session anyway.
+  if (view === 'reset' && resetToken) return <ResetPassword token={resetToken} onDone={leaveReset} />
   if (restoring) return <main className="splash"><span className="logo-mark"><GraduationCap /></span><p>Restoring your session…</p></main>
-  return session ? <AppShell key={session.token} session={session} onLogout={stop} onUserUpdated={update} /> : <Auth onAuthenticated={start} />
+  if (session) return <AppShell key={session.user.id} session={session} onLogout={stop} onUserUpdated={update} onRenewed={renew} />
+  return view === 'forgot' ? <ForgotPassword onBack={() => setView('signin')} /> : <Auth onAuthenticated={start} onForgot={() => setView('forgot')} />
 }
 
 createRoot(document.getElementById('root')).render(<App />)

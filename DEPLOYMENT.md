@@ -42,6 +42,26 @@ Create these variables. Mark database URLs and secrets as **Secret** values.
 | `FRONTEND_ORIGIN` | production Vercel URL | optional |
 | `ENVIRONMENT` | `production` | `preview` |
 | `VITE_API_URL` | `/api` | `/api` |
+| `RESEND_API_KEY` | from Resend, **Secret** | same or blank |
+| `MAIL_FROM` | e.g. `ISPSC Alumni Connect <no-reply@yourdomain>` | same |
+| `WEB_BASE_URL` | production Vercel URL, no trailing slash | preview URL |
+
+### Password reset email
+
+`WEB_BASE_URL` is what reset links are built from. It is read from configuration and
+never from the request's `Host` header — an attacker who can set that header could
+otherwise point the link at their own site and harvest the token when the member
+clicked it. Set it, or links will point at `localhost`.
+
+Create a Resend account, add a sending domain, and publish the SPF and DKIM records
+it gives you. Until a domain is verified, Resend's `onboarding@resend.dev` sender
+delivers **only** to the address registered on the Resend account — enough to test
+with, not enough for alumni.
+
+With no `RESEND_API_KEY` set, local development writes the reset link to the server
+log instead of sending it. That fallback is refused in production, because silently
+not sending a password reset is worse than failing loudly: the endpoint answers 503
+and tells the member to contact the alumni office.
 
 Generate each `JWT_SECRET` locally and paste it directly into Vercel; never commit or share it:
 

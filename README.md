@@ -53,6 +53,37 @@ chosen "Only me" is hidden from other people's views but still sees their own ci
 
 Registration and sign-in use the FastAPI service. The alumni directory is populated from the database for authenticated users; it is not a static demo list. An administrator account can be created by updating a user's role in the database to `admin`.
 
+## Password reset
+
+| Endpoint | Who | What it does |
+| --- | --- | --- |
+| `POST /api/auth/password/forgot` | anyone | Emails a single-use link. Identical reply for registered and unregistered addresses. |
+| `POST /api/auth/password/reset` | holder of the link | Spends the token, sets the new password. |
+| `POST /api/auth/password` | signed-in member | Rotate your own, given the current one. |
+
+In the browser: a **Forgot your password?** link on the sign-in card, a reset screen
+that the emailed link lands on at `/reset-password?token=…`, and a **Change password**
+form in Settings.
+
+Three things worth knowing:
+
+- **The token is never stored.** `password_resets` holds its SHA-256 only; a raw token
+  in that table would be a bearer credential for the account it belongs to. SHA-256
+  rather than bcrypt is right here and only here — the token is 32 random bytes, so
+  there is no guessing margin for a slow hash to defend.
+- **Credential changes cut live sessions, via a counter not a clock.**
+  `alumni.credentials_version` is incremented on every change and carried in the JWT as
+  a `cv` claim; a token with a stale value is refused. A token minted before this
+  shipped carries no claim and is honoured until it expires, so deploying does not sign
+  out everyone currently signed in. Changing your own password from Settings hands this
+  device a replacement token, so only the *other* sessions end.
+- **Links are single-use, expire in an hour, and a newer one supersedes any older
+  unused one.** Requests are throttled to five per account per hour, and the reply never
+  reveals whether an address is registered.
+
+Configuration lives in `api/.env.example`: `RESEND_API_KEY`, `MAIL_FROM`, `WEB_BASE_URL`,
+`RESET_TOKEN_TTL_MINUTES`, `RESET_REQUESTS_PER_HOUR`.
+
 ## Fictional demo community
 
 Use the repeatable demo seeder to add 33 fictional alumni profiles (three per

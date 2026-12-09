@@ -1,4 +1,10 @@
+import hashlib
+import json
+import logging
 import os
+import secrets
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -10,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, func, or_, select
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, func, inspect, or_, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -23,6 +29,15 @@ if ENVIRONMENT in {"production", "preview"} or os.getenv("VERCEL_ENV"):
     if JWT_SECRET == "change-this-before-production" or len(JWT_SECRET) < 32:
         raise RuntimeError("JWT_SECRET must be a unique value of at least 32 characters")
 ALGORITHM = "HS256"
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+MAIL_FROM = os.getenv("MAIL_FROM", "ISPSC Alumni Connect <onboarding@resend.dev>")
+# Reset links are built from configuration, never from the request Host header: an
+# attacker able to set that header could otherwise point the link at their own site.
+WEB_BASE_URL = os.getenv("WEB_BASE_URL", "http://localhost:5173").rstrip("/")
+RESET_TOKEN_TTL_MINUTES = int(os.getenv("RESET_TOKEN_TTL_MINUTES", "60"))
+RESET_REQUESTS_PER_HOUR = int(os.getenv("RESET_REQUESTS_PER_HOUR", "5"))
+IS_SERVERLESS = bool(os.getenv("VERCEL_ENV")) or ENVIRONMENT in {"production", "preview"}
+logger = logging.getLogger("alumni-connect")
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 security = HTTPBearer()
@@ -55,6 +70,11 @@ class Alumni(Base):
     location: Mapped[Optional[str]] = mapped_column(String(180), nullable=True)
     bio: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     role: Mapped[str] = mapped_column(String(20), default="user")
+    # Incremented on every credential change and carried in the JWT as "cv".
+    # A counter rather than a timestamp: issued-at is whole seconds and the API and
+    # database clocks differ, so any skew slack wide enough to keep the replacement
+    # token valid also leaves a window where the superseded one still works.
+    credentials_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     directory_visible: Mapped[str] = mapped_column(String(20), default="alumni")
     consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
@@ -128,7 +148,52 @@ class OpportunityApplication(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+class PasswordReset(Base):
+    """Only the SHA-256 of the token is stored. A raw token here would be a bearer
+    credential for the account it belongs to. SHA-256 rather than bcrypt is right
+    here and only here: the token is 32 random bytes, so there is no guessing
+    margin for a slow hash to defend."""
+    __tablename__ = "password_resets"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    alumni_id: Mapped[int] = mapped_column(ForeignKey("alumni.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
 Base.metadata.create_all(bind=engine)
+
+def ensure_columns():
+    """create_all adds new tables but never new columns, so an existing deployment
+    would keep an alumni table without credentials_version. Idempotent."""
+    existing = {column["name"] for column in inspect(engine).get_columns("alumni")}
+    if "credentials_version" not in existing:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE alumni ADD COLUMN credentials_version INTEGER NOT NULL DEFAULT 1"))
+
+ensure_columns()
+
+def utc(value: datetime) -> datetime:
+    """SQLite hands back naive datetimes; PostgreSQL hands back aware ones."""
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+def send_email(to: str, subject: str, body: str):
+    if not RESEND_API_KEY:
+        # Silently not sending a password reset in production is worse than failing loudly.
+        if IS_SERVERLESS:
+            raise HTTPException(503, "Password reset email is not configured. Contact the alumni office.")
+        logger.warning("No RESEND_API_KEY set - email not sent. To %s | %s\n%s", to, subject, body)
+        return
+    payload = json.dumps({"from": MAIL_FROM, "to": [to], "subject": subject, "text": body}).encode()
+    call = urllib.request.Request(
+        "https://api.resend.com/emails", data=payload, method="POST",
+        headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(call, timeout=12) as response:
+            response.read()
+    except (urllib.error.URLError, TimeoutError) as error:
+        logger.error("Reset email to %s failed: %s", to, error)
+        raise HTTPException(502, "The reset email could not be sent. Please try again shortly.") from error
 class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     email: EmailStr
@@ -155,6 +220,14 @@ class OpportunityIn(BaseModel):
     employment_type: str = Field(default="Full-time", max_length=60)
 class ApplicationIn(BaseModel):
     note: str = Field(default="", max_length=2000)
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+class ResetPasswordIn(BaseModel):
+    token: str = Field(min_length=10, max_length=256)
+    password: str = Field(min_length=8, max_length=72)
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=72)
+    new_password: str = Field(min_length=8, max_length=72)
 
 app = FastAPI(title="ISPSC Alumni Connect API")
 allowed_origins = [origin.strip() for origin in os.getenv("FRONTEND_ORIGIN", "http://localhost:5173").split(",") if origin.strip()]
@@ -171,12 +244,17 @@ def connection_public(connection: Connection, other: Alumni):
     return {"id": connection.id, "status": connection.status, "created_at": connection.created_at, "alumni": public(other)}
 def token_for(a: Alumni):
     exp=datetime.now(timezone.utc)+timedelta(days=7)
-    return jwt.encode({"sub":str(a.id),"role":a.role,"exp":exp},JWT_SECRET,algorithm=ALGORITHM)
+    return jwt.encode({"sub":str(a.id),"role":a.role,"cv":a.credentials_version,"exp":exp},JWT_SECRET,algorithm=ALGORITHM)
 def current_user(credentials: HTTPAuthorizationCredentials=Depends(security), db: Session=Depends(db_session)):
     try: payload=jwt.decode(credentials.credentials,JWT_SECRET,algorithms=[ALGORITHM]); uid=int(payload.get("sub"))
     except (JWTError, TypeError, ValueError): raise HTTPException(401,"Invalid session")
     user=db.get(Alumni,uid)
     if not user: raise HTTPException(401,"Account not found")
+    # A token minted before this shipped carries no "cv" and is honoured until it
+    # expires, so deploying does not sign out everyone currently signed in.
+    version = payload.get("cv")
+    if version is not None and version != user.credentials_version:
+        raise HTTPException(401,"Your password was changed. Please sign in again.")
     return user
 def admin_only(user: Alumni=Depends(current_user)):
     if user.role != "admin": raise HTTPException(403,"Administrator access required")
@@ -195,6 +273,57 @@ def login(data: LoginIn, db: Session=Depends(db_session)):
     alum=db.scalar(select(Alumni).where(Alumni.email==data.email))
     if not alum or not verify_password(data.password,alum.password_hash): raise HTTPException(401,"Incorrect email or password")
     return {"access_token":token_for(alum),"token_type":"bearer","user":private(alum)}
+def hash_token(raw: str) -> str: return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+@app.post("/api/auth/password/forgot", status_code=status.HTTP_202_ACCEPTED)
+def forgot_password(data: ForgotPasswordIn, db: Session=Depends(db_session)):
+    """Always answers the same, whether or not the address is registered: a
+    different reply here would turn this endpoint into a membership oracle."""
+    reply = {"detail": "If that email belongs to an alumni account, a reset link is on its way."}
+    alum = db.scalar(select(Alumni).where(Alumni.email == data.email))
+    if not alum:
+        return reply
+    window = datetime.now(timezone.utc) - timedelta(hours=1)
+    recent = db.scalar(select(func.count(PasswordReset.id)).where(PasswordReset.alumni_id == alum.id, PasswordReset.created_at >= window)) or 0
+    if recent >= RESET_REQUESTS_PER_HOUR:
+        return reply
+    # A newer link supersedes any older unused one.
+    for row in db.scalars(select(PasswordReset).where(PasswordReset.alumni_id == alum.id, PasswordReset.used_at.is_(None))).all():
+        row.used_at = datetime.now(timezone.utc)
+    raw = secrets.token_urlsafe(32)
+    db.add(PasswordReset(alumni_id=alum.id, token_hash=hash_token(raw), expires_at=datetime.now(timezone.utc) + timedelta(minutes=RESET_TOKEN_TTL_MINUTES)))
+    db.commit()
+    link = f"{WEB_BASE_URL}/reset-password?token={raw}"
+    send_email(alum.email, "Reset your ISPSC Alumni Connect password",
+        f"Hello {alum.name},\n\nUse the link below to choose a new password. "
+        f"It can be used once and expires in {RESET_TOKEN_TTL_MINUTES} minutes.\n\n{link}\n\n"
+        "If you did not ask for this, you can ignore this message - your password stays as it is.\n\n"
+        "ISPSC Alumni Connect")
+    return reply
+
+@app.post("/api/auth/password/reset")
+def reset_password(data: ResetPasswordIn, db: Session=Depends(db_session)):
+    row = db.scalar(select(PasswordReset).where(PasswordReset.token_hash == hash_token(data.token)))
+    if not row or row.used_at is not None or utc(row.expires_at) < datetime.now(timezone.utc):
+        raise HTTPException(400, "That reset link is no longer valid. Please request a new one.")
+    alum = db.get(Alumni, row.alumni_id)
+    if not alum: raise HTTPException(400, "That reset link is no longer valid. Please request a new one.")
+    alum.password_hash = hash_password(data.password)
+    alum.credentials_version += 1
+    row.used_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"detail": "Your password has been changed. You can now sign in."}
+
+@app.post("/api/auth/password")
+def change_password(data: ChangePasswordIn, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
+    if not verify_password(data.current_password, user.password_hash):
+        raise HTTPException(400, "Your current password is not correct")
+    user.password_hash = hash_password(data.new_password)
+    user.credentials_version += 1
+    db.commit(); db.refresh(user)
+    # Every other session is cut; this one is handed a replacement token.
+    return {"access_token": token_for(user), "token_type": "bearer", "user": private(user)}
+
 @app.get("/api/me")
 def me(user: Alumni=Depends(current_user)): return private(user)
 @app.patch("/api/me")

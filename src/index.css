@@ -76,3 +76,6 @@ button:disabled { cursor: not-allowed; }
 .form-hint { display: flex; align-items: center; gap: 6px; margin: -4px 0 0; color: #768c82; font-size: .72rem; }
 .form-hint svg { color: #a37c12; }
 @media (max-width: 800px) { .filter-select { max-width: 100%; flex: 1; } .batch-chips { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); } }
+.link-button { justify-self: end; border: 0; padding: 0; color: #087149; font-size: .78rem; font-weight: 700; background: none; }
+.link-button:hover { text-decoration: underline; }
+.primary-button.wide { width: 100%; gap: 7px; margin-top: 26px; }
