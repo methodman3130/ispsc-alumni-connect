@@ -7,11 +7,11 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import bcrypt
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
@@ -36,6 +36,16 @@ MAIL_FROM = os.getenv("MAIL_FROM", "ISPSC Alumni Connect <onboarding@resend.dev>
 WEB_BASE_URL = os.getenv("WEB_BASE_URL", "http://localhost:5173").rstrip("/")
 RESET_TOKEN_TTL_MINUTES = int(os.getenv("RESET_TOKEN_TTL_MINUTES", "60"))
 RESET_REQUESTS_PER_HOUR = int(os.getenv("RESET_REQUESTS_PER_HOUR", "5"))
+LOGIN_FAILURES_ALLOWED = int(os.getenv("LOGIN_FAILURES_ALLOWED", "8"))
+LOGIN_LOCKOUT_MINUTES = int(os.getenv("LOGIN_LOCKOUT_MINUTES", "15"))
+REGISTRATIONS_PER_HOUR = int(os.getenv("REGISTRATIONS_PER_HOUR", "5"))
+VISIBILITY_CHOICES = {"alumni", "private"}
+EMPLOYMENT_STATUSES = ["employed", "self_employed", "further_study", "seeking", "not_seeking"]
+EMPLOYMENT_LABELS = {"employed": "Employed", "self_employed": "Self-employed or business owner",
+                     "further_study": "In further study", "seeking": "Looking for work",
+                     "not_seeking": "Not looking for work"}
+# Counted as "in work" for the employment rate.
+IN_WORK = {"employed", "self_employed"}
 IS_SERVERLESS = bool(os.getenv("VERCEL_ENV")) or ENVIRONMENT in {"production", "preview"}
 logger = logging.getLogger("alumni-connect")
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
@@ -75,6 +85,10 @@ class Alumni(Base):
     # database clocks differ, so any skew slack wide enough to keep the replacement
     # token valid also leaves a window where the superseded one still works.
     credentials_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Without this, employment cannot be measured at all: a blank job_title means
+    # "did not say", not "has no job", and counting blanks as unemployed would
+    # understate employment by exactly the number of members who skipped the field.
+    employment_status: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     directory_visible: Mapped[str] = mapped_column(String(20), default="alumni")
     consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
@@ -148,6 +162,16 @@ class OpportunityApplication(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+class AuthAttempt(Base):
+    """Failed sign-ins and registrations, counted in the database rather than in memory:
+    each serverless invocation is a fresh process, so an in-process counter would reset
+    itself and enforce nothing."""
+    __tablename__ = "auth_attempts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), index=True)
+    key: Mapped[str] = mapped_column(String(320), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
 class PasswordReset(Base):
     """Only the SHA-256 of the token is stored. A raw token here would be a bearer
     credential for the account it belongs to. SHA-256 rather than bcrypt is right
@@ -167,11 +191,32 @@ def ensure_columns():
     """create_all adds new tables but never new columns, so an existing deployment
     would keep an alumni table without credentials_version. Idempotent."""
     existing = {column["name"] for column in inspect(engine).get_columns("alumni")}
-    if "credentials_version" not in existing:
+    additions = {
+        "credentials_version": "INTEGER NOT NULL DEFAULT 1",
+        "employment_status": "VARCHAR(30)",
+    }
+    missing = {name: ddl for name, ddl in additions.items() if name not in existing}
+    if missing:
         with engine.begin() as connection:
-            connection.execute(text("ALTER TABLE alumni ADD COLUMN credentials_version INTEGER NOT NULL DEFAULT 1"))
+            for name, ddl in missing.items():
+                connection.execute(text(f"ALTER TABLE alumni ADD COLUMN {name} {ddl}"))
 
 ensure_columns()
+
+def client_key(request: Request) -> str:
+    """The caller's address. Vercel terminates TLS upstream, so the socket peer is the
+    platform, not the visitor: the left-most X-Forwarded-For entry is the visitor."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded: return forwarded.split(",")[0].strip()[:320]
+    return (request.client.host if request.client else "unknown")[:320]
+
+def recent_attempts(db: Session, kind: str, key: str, minutes: int) -> int:
+    window = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    return db.scalar(select(func.count(AuthAttempt.id)).where(
+        AuthAttempt.kind == kind, AuthAttempt.key == key, AuthAttempt.created_at >= window)) or 0
+
+def record_attempt(db: Session, kind: str, key: str):
+    db.add(AuthAttempt(kind=kind, key=key)); db.commit()
 
 def utc(value: datetime) -> datetime:
     """SQLite hands back naive datetimes; PostgreSQL hands back aware ones."""
@@ -216,8 +261,13 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=72)
 class ProfileUpdate(BaseModel):
     student_number: Optional[str] = None; degree: Optional[str] = None; major: Optional[str] = None
-    batch_year: Optional[int] = None; job_title: Optional[str] = None; company: Optional[str] = None
-    location: Optional[str] = None; bio: Optional[str] = None; directory_visible: Optional[str] = None
+    batch_year: Optional[int] = Field(default=None, ge=1900, le=2100)
+    job_title: Optional[str] = None; company: Optional[str] = None
+    location: Optional[str] = None; bio: Optional[str] = None
+    # An unrecognised value used to be stored as-is, and because visibility is tested as
+    # "not private" it would silently publish a member who meant to hide.
+    directory_visible: Optional[Literal["alumni", "private"]] = None
+    employment_status: Optional[Literal["employed", "self_employed", "further_study", "seeking", "not_seeking"]] = None
 class MessageIn(BaseModel):
     recipient_id: int; body: str = Field(min_length=1, max_length=2000)
 class GroupIn(BaseModel):
@@ -250,7 +300,11 @@ def db_session():
 def public(a: Alumni):
     return {"id":a.id,"name":a.name,"degree":a.degree,"major":a.major,"batch_year":a.batch_year,"job_title":a.job_title,"company":a.company,"location":a.location,"bio":a.bio,"role":a.role,"directory_visible":a.directory_visible}
 def private(a: Alumni):
-    data = public(a); data.update({"email": a.email, "student_number": a.student_number}); return data
+    # employment_status stays out of public(): "Looking for work" shown on a directory
+    # card could reach a member's current employer. It is visible to its owner and
+    # counted only in the aggregate analytics.
+    data = public(a); data.update({"email": a.email, "student_number": a.student_number,
+                                   "employment_status": a.employment_status}); return data
 def connection_public(connection: Connection, other: Alumni):
     return {"id": connection.id, "status": connection.status, "created_at": connection.created_at, "alumni": public(other)}
 def token_for(a: Alumni):
@@ -274,15 +328,33 @@ def admin_only(user: Alumni=Depends(current_user)):
 @app.get("/api/health")
 def health(): return {"status":"ok"}
 @app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
-def register(data: RegisterIn, db: Session=Depends(db_session)):
+def register(data: RegisterIn, request: Request, db: Session=Depends(db_session)):
+    """Capped per caller per hour. Registration is open by design - alumni sign
+    themselves up - so without a cap one script can fill the directory with profiles
+    that look like graduates."""
+    caller = client_key(request)
+    if recent_attempts(db, "register", caller, 60) >= REGISTRATIONS_PER_HOUR:
+        raise HTTPException(429, "Too many accounts created from here. Please try again later.")
     if db.scalar(select(Alumni).where(Alumni.email==data.email)): raise HTTPException(409,"Email is already registered")
+    record_attempt(db, "register", caller)
     alum=Alumni(name=data.name,email=data.email,password_hash=hash_password(data.password),degree=data.degree,batch_year=data.batch,consent_at=datetime.now(timezone.utc))
     db.add(alum); db.commit(); db.refresh(alum)
     return {"access_token":token_for(alum),"token_type":"bearer","user":private(alum)}
 @app.post("/api/auth/login")
-def login(data: LoginIn, db: Session=Depends(db_session)):
+def login(data: LoginIn, request: Request, db: Session=Depends(db_session)):
+    """Repeated failures lock the address briefly. Counted per address rather than per
+    caller, so rotating through addresses from one machine does not dodge it, and a
+    locked address answers the same whether or not it is registered."""
+    locked = recent_attempts(db, "login", data.email.lower(), LOGIN_LOCKOUT_MINUTES) >= LOGIN_FAILURES_ALLOWED
+    if locked:
+        raise HTTPException(429, f"Too many sign-in attempts. Try again in {LOGIN_LOCKOUT_MINUTES} minutes.")
     alum=db.scalar(select(Alumni).where(Alumni.email==data.email))
-    if not alum or not verify_password(data.password,alum.password_hash): raise HTTPException(401,"Incorrect email or password")
+    if not alum or not verify_password(data.password,alum.password_hash):
+        record_attempt(db, "login", data.email.lower())
+        raise HTTPException(401,"Incorrect email or password")
+    for row in db.scalars(select(AuthAttempt).where(AuthAttempt.kind == "login", AuthAttempt.key == data.email.lower())).all():
+        db.delete(row)
+    db.commit()
     return {"access_token":token_for(alum),"token_type":"bearer","user":private(alum)}
 def hash_token(raw: str) -> str: return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -511,6 +583,64 @@ def admin_issue_reset(alumni_id: int, db: Session=Depends(db_session), admin: Al
     logger.info("Administrator %s issued a reset link for alumni %s", admin.id, member.id)
     return {"token": raw, "expires_at": expires, "expires_in_minutes": RESET_TOKEN_TTL_MINUTES,
             "member": {"id": member.id, "name": member.name, "email": member.email}}
+
+def rate(part: int, whole: int) -> Optional[float]:
+    return round(100 * part / whole, 1) if whole else None
+
+@app.get("/api/analytics")
+def analytics(db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)):
+    """Employment figures for the alumni community.
+
+    Two denominators are reported separately and never merged. `respondents` are members
+    who answered the employment question; the employment rate is a share of them. Members
+    who have not answered are reported as unknown, never folded in as unemployed - doing
+    that would report a made-up number as a measurement."""
+    people = db.scalars(select(Alumni)).all()
+    total = len(people)
+    respondents = [a for a in people if a.employment_status in EMPLOYMENT_LABELS]
+    in_work = [a for a in respondents if a.employment_status in IN_WORK]
+
+    def group(key):
+        buckets = {}
+        for a in people:
+            label = key(a)
+            if label is None: continue
+            row = buckets.setdefault(label, {"members": 0, "respondents": 0, "in_work": 0})
+            row["members"] += 1
+            if a.employment_status in EMPLOYMENT_LABELS:
+                row["respondents"] += 1
+                if a.employment_status in IN_WORK: row["in_work"] += 1
+        return [{"label": str(label), "members": v["members"], "respondents": v["respondents"],
+                 "in_work": v["in_work"], "employment_rate": rate(v["in_work"], v["respondents"])}
+                for label, v in sorted(buckets.items(), key=lambda kv: str(kv[0]))]
+
+    def tally(key, limit=5):
+        counts = {}
+        for a in people:
+            value = (key(a) or "").strip()
+            if value: counts[value] = counts.get(value, 0) + 1
+        return [{"label": k, "count": v} for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]]
+
+    return {
+        "members": total,
+        "respondents": len(respondents),
+        "response_rate": rate(len(respondents), total),
+        "in_work": len(in_work),
+        "employment_rate": rate(len(in_work), len(respondents)),
+        "unknown": total - len(respondents),
+        "breakdown": [{"status": key, "label": EMPLOYMENT_LABELS[key],
+                       "count": sum(1 for a in respondents if a.employment_status == key),
+                       "share": rate(sum(1 for a in respondents if a.employment_status == key), len(respondents))}
+                      for key in EMPLOYMENT_STATUSES],
+        "by_batch": group(lambda a: a.batch_year),
+        "by_program": group(lambda a: a.degree),
+        "top_employers": tally(lambda a: a.company),
+        "top_locations": tally(lambda a: a.location),
+        "job_title_recorded": sum(1 for a in people if (a.job_title or "").strip()),
+        # Reported so the figures above are not read as more than they are.
+        "modelling": {"respondents": len(respondents), "threshold": 100,
+                      "ready": len(respondents) >= 100},
+    }
 
 @app.get("/api/admin/batches")
 def admin_batches(db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)):

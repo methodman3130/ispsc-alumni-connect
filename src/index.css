@@ -128,3 +128,18 @@ button:disabled { cursor: not-allowed; }
 .issued-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .issued-actions .connect-button { margin-left: 0; }
 .issued-actions small { color: #6d8479; font-size: .69rem; }
+
+/* Career analytics */
+.mini-bar { flex: 1; max-width: 300px; height: 8px; border-radius: 4px; background: #e8efe9; overflow: hidden; }
+.mini-bar i { display: block; height: 100%; border-radius: 4px; background: #19734b; }
+.stat-figure { min-width: 54px; color: #16503a; font-size: .8rem; font-weight: 800; text-align: right; }
+.data-table { width: 100%; border-collapse: collapse; font-size: .78rem; }
+.data-table th { padding: 8px 10px; border-bottom: 1px solid #dde7e0; color: #5d7a6d; font-size: .68rem; font-weight: 800; text-align: left; text-transform: uppercase; letter-spacing: .04em; }
+.data-table td { padding: 9px 10px; border-bottom: 1px solid #eef3f0; color: #1f4637; }
+.data-table tr:last-child td { border-bottom: 0; }
+.data-table td:not(:first-child), .data-table th:not(:first-child) { text-align: right; }
+.danger-note.neutral { border-color: #cfe0ea; background: #f4f9fc; }
+.danger-note.neutral svg { color: #2b6c92; }
+.danger-note.neutral b { color: #1e506d; }
+.danger-note.neutral span { color: #4e6b7c; }
+.analytics-note { margin: 0; color: #43604f; font-size: .82rem; line-height: 1.55; }

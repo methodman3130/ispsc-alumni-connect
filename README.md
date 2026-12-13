@@ -97,6 +97,24 @@ from the administrator's own browser origin, not from a server-side header.
 Configuration lives in `api/.env.example`: `RESEND_API_KEY`, `MAIL_FROM`, `WEB_BASE_URL`,
 `RESET_TOKEN_TTL_MINUTES`, `RESET_REQUESTS_PER_HOUR`.
 
+## Career analytics
+
+**Analytics** (administrators only) reports what members say they are doing, from an
+employment question on the Profile page.
+
+Two denominators are reported separately and never merged. The employment rate is a share
+of *respondents* - members who answered the question. Members who have not answered are
+reported as unknown and never counted as unemployed: a blank field means "did not say",
+and folding blanks into the rate would publish a made-up number as a measurement. The
+response rate is shown beside it so the base is always visible.
+
+A member's employment status is deliberately absent from `public()`, so it never appears
+on a directory card - "Looking for work" reaching a member's current employer would be a
+real harm. It is visible to its owner and counted only in the aggregate.
+
+The page also states plainly whether the data can yet support predictive modelling. Until
+roughly 100 members have answered, these are counts, not predictions.
+
 ## Fictional demo community
 
 Use the repeatable demo seeder to add 33 fictional alumni profiles (three per
