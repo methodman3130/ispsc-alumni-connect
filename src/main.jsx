@@ -43,8 +43,8 @@ function AuthLayout({ children }) {
 function ForgotPassword({ onBack }) {
   const [email, setEmail] = useState(''); const [sent, setSent] = useState(false); const [error, setError] = useState(''); const [saving, setSaving] = useState(false)
   async function submit(event) { event.preventDefault(); setSaving(true); setError(''); try { await request('/auth/password/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }); setSent(true) } catch (reason) { setError(reason.message) } finally { setSaving(false) } }
-  if (sent) return <AuthLayout><div className="eyebrow">CHECK YOUR INBOX</div><h2>On its way</h2><p>If that email belongs to an alumni account, a reset link is on its way. The link can be used once and expires in an hour.</p><button className="primary-button wide" onClick={onBack}><ArrowLeft size={16} /> Back to sign in</button></AuthLayout>
-  return <AuthLayout><div className="eyebrow">FORGOTTEN PASSWORD</div><h2>Reset your password</h2><p>Enter the email address on your alumni profile and we will send you a link to choose a new password.</p><form onSubmit={submit}><Field label="Email address" icon={Mail} type="email" required value={email} onChange={(event) => setEmail(event.target.value)} />{error && <p className="error-box">{error}</p>}<button className="primary-button" disabled={saving}>{saving ? 'Sending…' : 'Send reset link'}</button></form><p className="switch-auth"><button type="button" onClick={onBack}>Back to sign in</button></p></AuthLayout>
+  if (sent) return <AuthLayout><div className="eyebrow">REQUEST RECEIVED</div><h2>Request sent</h2><p>If that email belongs to an alumni account, the alumni office will send you a one-time reset link. It can be used once and expires in an hour. Please allow some time for the office to respond.</p><button className="primary-button wide" onClick={onBack}><ArrowLeft size={16} /> Back to sign in</button></AuthLayout>
+  return <AuthLayout><div className="eyebrow">FORGOTTEN PASSWORD</div><h2>Reset your password</h2><p>Enter the email address on your alumni profile and the alumni office will send you a link to choose a new password.</p><form onSubmit={submit}><Field label="Email address" icon={Mail} type="email" required value={email} onChange={(event) => setEmail(event.target.value)} />{error && <p className="error-box">{error}</p>}<button className="primary-button" disabled={saving}>{saving ? 'Sending…' : 'Request reset link'}</button></form><p className="switch-auth"><button type="button" onClick={onBack}>Back to sign in</button></p></AuthLayout>
 }
 
 function ResetPassword({ token, onDone }) {
@@ -294,8 +294,15 @@ function Analytics({ headers }) {
 
 function AdminPasswordReset({ headers }) {
   const [people, setPeople] = useState([]); const [choice, setChoice] = useState(''); const [issued, setIssued] = useState(null)
-  const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [copied, setCopied] = useState(false)
-  useEffect(() => { request('/alumni', { headers }).then(setPeople).catch((reason) => setError(reason.message)) }, [])
+  const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [copied, setCopied] = useState(false); const [queue, setQueue] = useState([])
+  const loadQueue = () => request('/admin/reset-requests', { headers }).then(setQueue).catch((reason) => setError(reason.message))
+  useEffect(() => { request('/alumni', { headers }).then(setPeople).catch((reason) => setError(reason.message)); loadQueue() }, [])
+  async function issueFor(id) {
+    setBusy(true); setError(''); setIssued(null); setCopied(false)
+    try { setIssued(await request(`/admin/users/${id}/password-reset`, { method: 'POST', headers })); loadQueue() }
+    catch (reason) { setError(reason.message) } finally { setBusy(false) }
+  }
+  async function dismiss(id) { try { await request(`/admin/reset-requests/${id}/dismiss`, { method: 'POST', headers }); loadQueue() } catch (reason) { setError(reason.message) } }
   // Built from this browser's own origin, never from a server-side Host header.
   const link = issued ? `${window.location.origin}/?token=${issued.token}` : ''
   async function issue(event) {
@@ -306,6 +313,7 @@ function AdminPasswordReset({ headers }) {
   async function copy() { try { await navigator.clipboard.writeText(link); setCopied(true) } catch { setCopied(false) } }
   return <section className="content-card">
     <div className="card-heading"><div><h2>Reset a member's password</h2><p>Issue a one-time link and give it to the member directly. Works without email.</p></div></div>
+    {queue.length > 0 && <div className="reset-queue"><b>{queue.length} member{queue.length > 1 ? 's' : ''} asked for a reset</b>{queue.map((item) => <div className="reset-queue-row" key={item.id}><span><b>{item.member.name}</b><small>{item.member.email}{item.member.batch_year ? ` · Batch ${item.member.batch_year}` : ''} · {new Date(item.requested_at).toLocaleString()}</small></span><button className="connect-button" type="button" disabled={busy} onClick={() => issueFor(item.member.id)}>Issue link</button><button className="ghost-button" type="button" onClick={() => dismiss(item.id)}>Dismiss</button></div>)}</div>}
     <form className="reset-issue" onSubmit={issue}>
       <select required value={choice} onChange={(event) => { setChoice(event.target.value); setIssued(null) }}><option value="">Choose a member</option>{people.map((person) => <option key={person.id} value={person.id}>{person.name}{person.batch_year ? ` · Batch ${person.batch_year}` : ''}</option>)}</select>
       <button className="primary-button small" disabled={busy || !choice}>{busy ? 'Issuing…' : 'Issue reset link'}</button>

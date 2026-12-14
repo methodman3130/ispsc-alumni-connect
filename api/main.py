@@ -194,6 +194,16 @@ class AuthAttempt(Base):
     key: Mapped[str] = mapped_column(String(320), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
 
+class ResetRequest(Base):
+    """A member asked for a reset while no mail service is configured. The administrator
+    sees it on the Administration page and issues a one-time link by hand. At most one
+    open request per account, so a script cannot flood the queue."""
+    __tablename__ = "reset_requests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    alumni_id: Mapped[int] = mapped_column(ForeignKey("alumni.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    handled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
 class PasswordReset(Base):
     """Only the SHA-256 of the token is stored. A raw token here would be a bearer
     credential for the account it belongs to. SHA-256 rather than bcrypt is right
@@ -410,11 +420,14 @@ def hash_token(raw: str) -> str: return hashlib.sha256(raw.encode("utf-8")).hexd
 def forgot_password(data: ForgotPasswordIn, db: Session=Depends(db_session)):
     """Always answers the same, whether or not the address is registered: a
     different reply here would turn this endpoint into a membership oracle."""
-    unavailable = mail_unavailable()
-    if unavailable:
-        raise HTTPException(503, unavailable)
-    reply = {"detail": "If that email belongs to an alumni account, a reset link is on its way."}
+    reply = {"detail": "If that email belongs to an alumni account, a reset link will be sent to you."}
     alum = db.scalar(select(Alumni).where(Alumni.email == data.email))
+    if mail_unavailable():
+        # No mail service: queue the request for the administrator instead of failing.
+        # The reply is identical whether or not the address is registered.
+        if alum and not db.scalar(select(ResetRequest.id).where(ResetRequest.alumni_id == alum.id, ResetRequest.handled_at.is_(None))):
+            db.add(ResetRequest(alumni_id=alum.id)); db.commit()
+        return reply
     if not alum:
         return reply
     window = datetime.now(timezone.utc) - timedelta(hours=1)
@@ -627,10 +640,26 @@ def admin_issue_reset(alumni_id: int, db: Session=Depends(db_session), admin: Al
     raw = secrets.token_urlsafe(32)
     expires = datetime.now(timezone.utc) + timedelta(minutes=RESET_TOKEN_TTL_MINUTES)
     db.add(PasswordReset(alumni_id=member.id, token_hash=hash_token(raw), expires_at=expires))
+    for req in db.scalars(select(ResetRequest).where(ResetRequest.alumni_id == member.id, ResetRequest.handled_at.is_(None))).all():
+        req.handled_at = datetime.now(timezone.utc)
     db.commit()
     logger.info("Administrator %s issued a reset link for alumni %s", admin.id, member.id)
     return {"token": raw, "expires_at": expires, "expires_in_minutes": RESET_TOKEN_TTL_MINUTES,
             "member": {"id": member.id, "name": member.name, "email": member.email}}
+
+@app.get("/api/admin/reset-requests")
+def admin_reset_requests(db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)):
+    rows = db.execute(select(ResetRequest, Alumni).join(Alumni, Alumni.id == ResetRequest.alumni_id)
+                      .where(ResetRequest.handled_at.is_(None)).order_by(ResetRequest.created_at)).all()
+    return [{"id": r.id, "requested_at": r.created_at,
+             "member": {"id": a.id, "name": a.name, "email": a.email, "batch_year": a.batch_year}} for r, a in rows]
+
+@app.post("/api/admin/reset-requests/{request_id}/dismiss")
+def admin_dismiss_reset_request(request_id: int, db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)):
+    row = db.get(ResetRequest, request_id)
+    if not row: raise HTTPException(404, "Request not found")
+    row.handled_at = datetime.now(timezone.utc); db.commit()
+    return {"ok": True}
 
 def rate(part: int, whole: int) -> Optional[float]:
     return round(100 * part / whole, 1) if whole else None
