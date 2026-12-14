@@ -301,7 +301,7 @@ function Profile({ user, headers, onUpdated }) {
   // The picture saves on its own: it should not depend on scrolling to the Save button.
   async function savePhoto(photo) {
     setError(''); setNotice('')
-    try { const data = await request('/me', { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ photo }) }); setForm((f) => ({ ...f, photo: data.photo || '' })); onUpdated(data); setNotice(photo ? 'Photo saved.' : 'Photo removed.') } catch (reason) { setError(reason.message) }
+    try { const data = await request('/me', { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ photo }) }); setForm((f) => ({ ...f, photo: data.photo || '' })); onUpdated(data); setNotice(photo ? 'Photo saved. You do not need to press Save profile for the photo.' : 'Photo removed.') } catch (reason) { setError(reason.message) }
   }
   function choosePhoto(event) { const input = event.target; const file = input.files?.[0]; if (!file) return; setError(''); setNotice(''); setCropFile(file); input.value = '' }
 
