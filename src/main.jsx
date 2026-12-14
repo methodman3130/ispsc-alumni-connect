@@ -169,7 +169,7 @@ function Dashboard({ alumni, user, connections, connectionMap, events, opportuni
 function RecipientPicker({ people, value, onChange }) {
   const [q, setQ] = useState(''), [year, setYear] = useState(''), [course, setCourse] = useState('')
   const years = [...new Set(people.map((p) => p.batch_year).filter(Boolean))].sort((a, b) => b - a)
-  const courses = [...new Set(people.map((p) => p.degree).filter(Boolean))].sort()
+  const courses = [...new Set([...BACHELOR_PROGRAMS, ...people.map((p) => p.degree).filter(Boolean)])].sort()
   const term = q.trim().toLowerCase()
   const matches = people.filter((p) => (!year || String(p.batch_year) === year) && (!course || p.degree === course) && (!term || `${p.name} ${p.degree || ''} ${p.company || ''}`.toLowerCase().includes(term)))
   const chosen = people.find((p) => String(p.id) === String(value))
@@ -178,7 +178,7 @@ function RecipientPicker({ people, value, onChange }) {
     <label className="field"><span>To</span>{chosen ? <div className="chosen-recipient"><b>{chosen.name}</b><small>{[chosen.batch_year && `Batch ${chosen.batch_year}`, chosen.degree].filter(Boolean).join(' · ')}</small><button type="button" className="ghost-button" onClick={() => onChange('')}>Change</button></div> : <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, course or workplace" />}</label>
     {!chosen && <>
       <div className="chip-row"><small>Batch</small>{chip(!year, 'All', () => setYear(''))}{years.map((y) => chip(String(y) === year, String(y), () => setYear(String(y) === year ? '' : String(y))))}</div>
-      <div className="chip-row"><small>Course</small>{chip(!course, 'All', () => setCourse(''))}{courses.map((c) => chip(c === course, c, () => setCourse(c === course ? '' : c)))}</div>
+      <div className="chip-row chip-scroll"><small>Course</small>{chip(!course, 'All', () => setCourse(''))}{courses.map((c) => chip(c === course, c, () => setCourse(c === course ? '' : c)))}</div>
       <div className="recipient-list" role="listbox" aria-label="Members">{matches.length ? matches.map((p) => <button type="button" role="option" className="recipient-row" key={p.id} onClick={() => onChange(String(p.id))}><b>{p.name}</b><small>{[p.batch_year && `Batch ${p.batch_year}`, p.degree].filter(Boolean).join(' · ')}</small></button>) : <p className="form-hint">No members match. Try another batch, course or name.</p>}</div></>}
   </div>
 }
@@ -257,7 +257,7 @@ function Report({ headers }) {
   const [stats, setStats] = useState(null)
   useEffect(() => { request('/admin/report', { headers }).then(setData).catch((reason) => setError(reason.message)); request('/analytics', { headers }).then(setStats).catch(() => {}) }, [])
   const members = (data?.members || []).filter((m) => (!batch || String(m.batch_year) === batch) && (!degree || m.degree === degree))
-  const degrees = [...new Set((data?.members || []).map((m) => m.degree).filter(Boolean))].sort()
+  const degrees = [...new Set([...BACHELOR_PROGRAMS, ...(data?.members || []).map((m) => m.degree).filter(Boolean)])].sort()
   const years = [...new Set((data?.members || []).map((m) => m.batch_year).filter(Boolean))].sort((a, b) => b - a)
   return <section className="page-stack report-page"><div className="section-title"><div><span className="eyebrow">ADMINISTRATION</span><h1>Print report</h1><p>Choose a report, then print it: the summary tables, the names per batch, or each member's full record (contains personal contact details — store accordingly).</p></div>
     <div className="report-actions"><select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Report"><option value="summary">Summary report</option><option value="names">Names per batch</option><option value="records">Member records</option></select><select value={batch} onChange={(e) => setBatch(e.target.value)}><option value="">All batches</option>{years.map((y) => <option key={y} value={y}>Batch {y}</option>)}</select><select value={degree} onChange={(e) => setDegree(e.target.value)} aria-label="Degree program"><option value="">All programs</option>{degrees.map((d) => <option key={d} value={d}>{d}</option>)}</select><button className="primary-button small" disabled={!members.length} onClick={() => window.print()}><Printer size={16} /> Print {kind === 'summary' ? 'summary' : kind === 'names' ? 'names' : `records (${members.length})`}</button></div></div>
