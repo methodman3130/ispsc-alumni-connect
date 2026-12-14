@@ -18,7 +18,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, func, inspect, or_, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -111,6 +111,37 @@ class Alumni(Base):
     emp_agency_contact: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     emp_supervisor: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     emp_supervisor_contact: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    # Alumni Membership Form ISPSC-AAF-001. Personal contact details, so none of it is in
+    # public(): visible to the member and to administrators only.
+    sex: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    last_name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    given_name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    middle_name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    maiden_name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    street: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    barangay: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    municipality: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    province: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    landline: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    mobile: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    fb_account: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    company_address: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    cp_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    cp_relationship: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    cp_address: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    cp_mobile: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    secondary_college: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    bs_college: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    ms_college: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    phd_college: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    masters_major: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    doctorate_major: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    prof_ed_units: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    photo: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Office-use block of the form. Set only by an administrator; never by the member.
+    or_number: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
+    amount_paid: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    date_paid: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     directory_visible: Mapped[str] = mapped_column(String(20), default="alumni")
     consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
@@ -226,6 +257,34 @@ def ensure_columns():
     additions = {
         "credentials_version": "INTEGER NOT NULL DEFAULT 1",
         "employment_status": "VARCHAR(30)",
+        "last_name": "VARCHAR(80)",
+        "given_name": "VARCHAR(80)",
+        "middle_name": "VARCHAR(80)",
+        "maiden_name": "VARCHAR(80)",
+        "street": "VARCHAR(160)",
+        "barangay": "VARCHAR(120)",
+        "municipality": "VARCHAR(120)",
+        "province": "VARCHAR(120)",
+        "landline": "VARCHAR(40)",
+        "mobile": "VARCHAR(40)",
+        "fb_account": "VARCHAR(200)",
+        "company_address": "VARCHAR(200)",
+        "cp_name": "VARCHAR(160)",
+        "cp_relationship": "VARCHAR(80)",
+        "cp_address": "VARCHAR(200)",
+        "cp_mobile": "VARCHAR(40)",
+        "secondary_college": "VARCHAR(160)",
+        "bs_college": "VARCHAR(160)",
+        "ms_college": "VARCHAR(160)",
+        "phd_college": "VARCHAR(160)",
+        "masters_major": "VARCHAR(120)",
+        "doctorate_major": "VARCHAR(120)",
+        "prof_ed_units": "VARCHAR(60)",
+        "or_number": "VARCHAR(60)",
+        "amount_paid": "VARCHAR(40)",
+        "date_paid": "VARCHAR(20)",
+        "sex": "VARCHAR(10)",
+        "photo": "TEXT",
         "hs_year": "INTEGER", "shs_strand": "VARCHAR(120)", "shs_year": "INTEGER",
         "masters_degree": "VARCHAR(160)", "masters_year": "INTEGER",
         "doctorate_degree": "VARCHAR(160)", "doctorate_year": "INTEGER",
@@ -298,6 +357,10 @@ class RegisterIn(BaseModel):
     password: str = Field(min_length=8, max_length=72)
     degree: Optional[str] = None
     batch: Optional[int] = None
+    last_name: Optional[str] = Field(default=None, max_length=80)
+    given_name: Optional[str] = Field(default=None, max_length=80)
+    middle_name: Optional[str] = Field(default=None, max_length=80)
+    consent: bool = False
 class LoginIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=72)
@@ -322,6 +385,38 @@ class ProfileUpdate(BaseModel):
     emp_agency_contact: Optional[str] = Field(default=None, max_length=160)
     emp_supervisor: Optional[str] = Field(default=None, max_length=160)
     emp_supervisor_contact: Optional[str] = Field(default=None, max_length=120)
+    sex: Optional[Literal["male", "female"]] = None
+    last_name: Optional[str] = Field(default=None, max_length=80)
+    given_name: Optional[str] = Field(default=None, max_length=80)
+    middle_name: Optional[str] = Field(default=None, max_length=80)
+    maiden_name: Optional[str] = Field(default=None, max_length=80)
+    street: Optional[str] = Field(default=None, max_length=160)
+    barangay: Optional[str] = Field(default=None, max_length=120)
+    municipality: Optional[str] = Field(default=None, max_length=120)
+    province: Optional[str] = Field(default=None, max_length=120)
+    landline: Optional[str] = Field(default=None, max_length=40)
+    mobile: Optional[str] = Field(default=None, max_length=40)
+    fb_account: Optional[str] = Field(default=None, max_length=200)
+    company_address: Optional[str] = Field(default=None, max_length=200)
+    cp_name: Optional[str] = Field(default=None, max_length=160)
+    cp_relationship: Optional[str] = Field(default=None, max_length=80)
+    cp_address: Optional[str] = Field(default=None, max_length=200)
+    cp_mobile: Optional[str] = Field(default=None, max_length=40)
+    secondary_college: Optional[str] = Field(default=None, max_length=160)
+    bs_college: Optional[str] = Field(default=None, max_length=160)
+    ms_college: Optional[str] = Field(default=None, max_length=160)
+    phd_college: Optional[str] = Field(default=None, max_length=160)
+    masters_major: Optional[str] = Field(default=None, max_length=120)
+    doctorate_major: Optional[str] = Field(default=None, max_length=120)
+    prof_ed_units: Optional[str] = Field(default=None, max_length=60)
+    photo: Optional[str] = Field(default=None, max_length=450_000)
+    @field_validator("photo")
+    @classmethod
+    def photo_is_an_image(cls, v):
+        if v in (None, ""): return None
+        if not v.startswith(("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")):
+            raise ValueError("Photo must be a JPEG, PNG or WebP image")
+        return v
 class MessageIn(BaseModel):
     recipient_id: int; body: str = Field(min_length=1, max_length=2000)
 class GroupIn(BaseModel):
@@ -353,7 +448,8 @@ def db_session():
     finally: db.close()
 def public(a: Alumni):
     return {"id":a.id,"name":a.name,"degree":a.degree,"major":a.major,"batch_year":a.batch_year,"job_title":a.job_title,"company":a.company,"location":a.location,"bio":a.bio,"role":a.role,"directory_visible":a.directory_visible}
-RECORD_FIELDS = ("hs_year", "shs_strand", "shs_year", "masters_degree", "masters_year",
+RECORD_FIELDS = ("sex", "photo", "or_number", "amount_paid", "date_paid", "last_name", "given_name", "middle_name", "maiden_name", "street", "barangay", "municipality", "province", "landline", "mobile", "fb_account", "company_address", "cp_name", "cp_relationship", "cp_address", "cp_mobile", "secondary_college", "bs_college", "ms_college", "phd_college", "masters_major", "doctorate_major", "prof_ed_units",
+                 "hs_year", "shs_strand", "shs_year", "masters_degree", "masters_year",
                  "doctorate_degree", "doctorate_year", "emp_year", "emp_nature",
                  "emp_agency_contact", "emp_supervisor", "emp_supervisor_contact")
 def private(a: Alumni):
@@ -395,7 +491,8 @@ def register(data: RegisterIn, request: Request, db: Session=Depends(db_session)
         raise HTTPException(429, "Too many accounts created from here. Please try again later.")
     if db.scalar(select(Alumni).where(Alumni.email==data.email)): raise HTTPException(409,"Email is already registered")
     record_attempt(db, "register", caller)
-    alum=Alumni(name=data.name,email=data.email,password_hash=hash_password(data.password),degree=data.degree,batch_year=data.batch,consent_at=datetime.now(timezone.utc))
+    if not data.consent: raise HTTPException(422, "Please accept the data privacy consent to register.")
+    alum=Alumni(name=data.name,last_name=data.last_name,given_name=data.given_name,middle_name=data.middle_name,email=data.email,password_hash=hash_password(data.password),degree=data.degree,batch_year=data.batch,consent_at=datetime.now(timezone.utc))
     db.add(alum); db.commit(); db.refresh(alum)
     return {"access_token":token_for(alum),"token_type":"bearer","user":private(alum)}
 @app.post("/api/auth/login")
@@ -478,8 +575,29 @@ def change_password(data: ChangePasswordIn, db: Session=Depends(db_session), use
 def me(user: Alumni=Depends(current_user)): return private(user)
 @app.patch("/api/me")
 def update_me(data: ProfileUpdate, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
-    for k,v in data.model_dump(exclude_unset=True).items(): setattr(user,k,v)
+    changes = data.model_dump(exclude_unset=True)
+    for k,v in changes.items(): setattr(user,k,v)
+    if {"given_name", "middle_name", "last_name"} & changes.keys() and (user.given_name or user.last_name):
+        # The directory shows one display name; the form asks for the parts.
+        mid = f" {user.middle_name.strip()[0]}." if user.middle_name and user.middle_name.strip() else ""
+        user.name = f"{(user.given_name or '').strip()}{mid} {(user.last_name or '').strip()}".strip()
+    if {"municipality", "province"} & changes.keys():
+        user.location = ", ".join(x for x in [(user.municipality or "").strip(), (user.province or "").strip()] if x) or user.location
     db.commit(); db.refresh(user); return private(user)
+
+class MembershipIn(BaseModel):
+    or_number: Optional[str] = Field(default=None, max_length=60)
+    amount_paid: Optional[str] = Field(default=None, max_length=40)
+    date_paid: Optional[str] = Field(default=None, max_length=20)
+
+@app.patch("/api/admin/users/{alumni_id}/membership")
+def admin_membership(alumni_id: int, data: MembershipIn, db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)):
+    """The office-use block of the membership form: official receipt number, amount and date
+    paid. Administrators only; members cannot set their own payment record."""
+    member = db.get(Alumni, alumni_id)
+    if not member: raise HTTPException(404, "Alumni profile not found")
+    for k, v in data.model_dump(exclude_unset=True).items(): setattr(member, k, v or None)
+    db.commit(); return {"id": member.id, "or_number": member.or_number, "amount_paid": member.amount_paid, "date_paid": member.date_paid}
 def visible_to(user: Alumni):
     """Private profiles stay hidden from everyone except their owner."""
     return or_(Alumni.directory_visible != "private", Alumni.id == user.id)
