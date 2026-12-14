@@ -89,6 +89,21 @@ class Alumni(Base):
     # "did not say", not "has no job", and counting blanks as unemployed would
     # understate employment by exactly the number of members who skipped the field.
     employment_status: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    # Education history and employment record. Deliberately NOT in public(): a
+    # supervisor's phone number and an employer's identity must never appear on
+    # directory cards. Visible to the owner and to administrators (the print report).
+    hs_year: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    shs_strand: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    shs_year: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    masters_degree: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    masters_year: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    doctorate_degree: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    doctorate_year: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    emp_year: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    emp_nature: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    emp_agency_contact: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    emp_supervisor: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    emp_supervisor_contact: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     directory_visible: Mapped[str] = mapped_column(String(20), default="alumni")
     consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
@@ -194,6 +209,12 @@ def ensure_columns():
     additions = {
         "credentials_version": "INTEGER NOT NULL DEFAULT 1",
         "employment_status": "VARCHAR(30)",
+        "hs_year": "INTEGER", "shs_strand": "VARCHAR(120)", "shs_year": "INTEGER",
+        "masters_degree": "VARCHAR(160)", "masters_year": "INTEGER",
+        "doctorate_degree": "VARCHAR(160)", "doctorate_year": "INTEGER",
+        "emp_year": "VARCHAR(40)", "emp_nature": "VARCHAR(160)",
+        "emp_agency_contact": "VARCHAR(160)", "emp_supervisor": "VARCHAR(160)",
+        "emp_supervisor_contact": "VARCHAR(120)",
     }
     missing = {name: ddl for name, ddl in additions.items() if name not in existing}
     if missing:
@@ -268,6 +289,18 @@ class ProfileUpdate(BaseModel):
     # "not private" it would silently publish a member who meant to hide.
     directory_visible: Optional[Literal["alumni", "private"]] = None
     employment_status: Optional[Literal["employed", "self_employed", "further_study", "seeking", "not_seeking"]] = None
+    hs_year: Optional[int] = Field(default=None, ge=1900, le=2100)
+    shs_year: Optional[int] = Field(default=None, ge=1900, le=2100)
+    masters_year: Optional[int] = Field(default=None, ge=1900, le=2100)
+    doctorate_year: Optional[int] = Field(default=None, ge=1900, le=2100)
+    shs_strand: Optional[str] = Field(default=None, max_length=120)
+    masters_degree: Optional[str] = Field(default=None, max_length=160)
+    doctorate_degree: Optional[str] = Field(default=None, max_length=160)
+    emp_year: Optional[str] = Field(default=None, max_length=40)
+    emp_nature: Optional[str] = Field(default=None, max_length=160)
+    emp_agency_contact: Optional[str] = Field(default=None, max_length=160)
+    emp_supervisor: Optional[str] = Field(default=None, max_length=160)
+    emp_supervisor_contact: Optional[str] = Field(default=None, max_length=120)
 class MessageIn(BaseModel):
     recipient_id: int; body: str = Field(min_length=1, max_length=2000)
 class GroupIn(BaseModel):
@@ -299,12 +332,16 @@ def db_session():
     finally: db.close()
 def public(a: Alumni):
     return {"id":a.id,"name":a.name,"degree":a.degree,"major":a.major,"batch_year":a.batch_year,"job_title":a.job_title,"company":a.company,"location":a.location,"bio":a.bio,"role":a.role,"directory_visible":a.directory_visible}
+RECORD_FIELDS = ("hs_year", "shs_strand", "shs_year", "masters_degree", "masters_year",
+                 "doctorate_degree", "doctorate_year", "emp_year", "emp_nature",
+                 "emp_agency_contact", "emp_supervisor", "emp_supervisor_contact")
 def private(a: Alumni):
     # employment_status stays out of public(): "Looking for work" shown on a directory
     # card could reach a member's current employer. It is visible to its owner and
     # counted only in the aggregate analytics.
     data = public(a); data.update({"email": a.email, "student_number": a.student_number,
-                                   "employment_status": a.employment_status}); return data
+                                   "employment_status": a.employment_status,
+                                   **{f: getattr(a, f) for f in RECORD_FIELDS}}); return data
 def connection_public(connection: Connection, other: Alumni):
     return {"id": connection.id, "status": connection.status, "created_at": connection.created_at, "alumni": public(other)}
 def token_for(a: Alumni):
@@ -642,6 +679,12 @@ def analytics(db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)
                       "ready": len(respondents) >= 100},
     }
 
+@app.get("/api/admin/report")
+def admin_report(db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)):
+    """Every member's full record for the printable report. Admin only; passwords and
+    credentials are never included (private() does not carry them)."""
+    people = db.scalars(select(Alumni).order_by(Alumni.batch_year.desc().nulls_last(), Alumni.name)).all()
+    return {"generated_at": datetime.now(timezone.utc), "members": [private(a) for a in people]}
 @app.get("/api/admin/batches")
 def admin_batches(db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)):
     rows = db.execute(

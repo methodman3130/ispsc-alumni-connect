@@ -143,3 +143,24 @@ button:disabled { cursor: not-allowed; }
 .danger-note.neutral b { color: #1e506d; }
 .danger-note.neutral span { color: #4e6b7c; }
 .analytics-note { margin: 0; color: #43604f; font-size: .82rem; line-height: 1.55; }
+
+/* Report / printing */
+.form-heading{margin:18px 0 6px;font-size:.95rem;color:var(--green,#1f5a3a);border-bottom:1px solid #e3e3e3;padding-bottom:4px}
+.report-actions{display:flex;gap:10px;align-items:center}
+.print-area{display:none}
+.report-page .print-area,.page-stack .print-area.on-screen{display:block}
+.print-head{display:flex;gap:14px;align-items:center;margin-bottom:14px;border-bottom:2px solid #1f5a3a;padding-bottom:10px}
+.print-head span,.print-head small{display:block}.print-seal{width:64px;height:64px}.print-seal img{width:100%;height:100%}
+.print-record{break-inside:avoid;page-break-after:always;margin-bottom:24px}
+.print-record:last-child{page-break-after:auto}
+.print-record h2{margin:0}.print-sub{color:#555;margin:2px 0 10px}
+.print-record h3{margin:14px 0 4px;font-size:1rem}
+.print-record table{width:100%;border-collapse:collapse}
+.print-record th,.print-record td{border:1px solid #bbb;padding:5px 8px;text-align:left;font-size:.9rem;vertical-align:top}
+.print-record th{width:42%;background:#f3f3f3;font-weight:600}
+@media print{
+  body *{visibility:hidden}
+  .print-area,.print-area *{visibility:visible}
+  .print-area{display:block!important;position:absolute;left:0;top:0;width:100%}
+  .sidebar,.topbar,.menu-button{display:none!important}
+}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Bell, ChartNoAxesColumn, Copy, KeyRound as KeyIcon, ShieldAlert, Trash2,  BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, GraduationCap, House, Layers3, LogOut, Mail, MapPin, Menu, MessageCircle, Search, Settings, KeyRound, ShieldCheck, Sparkles, UserPlus, UsersRound, X } from 'lucide-react'
+import { ArrowLeft, Bell, ChartNoAxesColumn, Printer, Copy, KeyRound as KeyIcon, ShieldAlert, Trash2,  BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, GraduationCap, House, Layers3, LogOut, Mail, MapPin, Menu, MessageCircle, Search, Settings, KeyRound, ShieldCheck, Sparkles, UserPlus, UsersRound, X } from 'lucide-react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 
@@ -10,6 +10,7 @@ const primaryNav = [['dashboard', 'Dashboard', House], ['directory', 'Directory'
 const secondaryNav = [['profile', 'Profile', CircleUserRound], ['settings', 'Settings', Settings]]
 const adminNav = ['admin', 'Administration', ShieldAlert]
 const analyticsNav = ['analytics', 'Analytics', ChartNoAxesColumn]
+const reportNav = ['report', 'Print report', Printer]
 
 function readSession() { try { const raw = window.localStorage.getItem(SESSION_KEY); const parsed = raw ? JSON.parse(raw) : null; return parsed && parsed.token && parsed.user ? parsed : null } catch { return null } }
 function writeSession(session) { try { session ? window.localStorage.setItem(SESSION_KEY, JSON.stringify(session)) : window.localStorage.removeItem(SESSION_KEY) } catch { /* private browsing: session lasts for this tab only */ } }
@@ -170,11 +171,53 @@ function Opportunities({ headers, onChanged }) { const [items, setItems] = useSt
 
 const EMPLOYMENT = [['employed', 'Employed'], ['self_employed', 'Self-employed or business owner'], ['further_study', 'In further study'], ['seeking', 'Looking for work'], ['not_seeking', 'Not looking for work']]
 
+const YEAR_FIELDS = ['hs_year', 'shs_year', 'batch_year', 'masters_year', 'doctorate_year']
+const TEXT_FIELDS = ['student_number', 'degree', 'major', 'job_title', 'company', 'location', 'bio', 'shs_strand', 'masters_degree', 'doctorate_degree', 'emp_year', 'emp_nature', 'emp_agency_contact', 'emp_supervisor', 'emp_supervisor_contact']
 function Profile({ user, headers, onUpdated }) {
-  const [form, setForm] = useState({ degree: user.degree || '', major: user.major || '', batch_year: user.batch_year || '', student_number: user.student_number || '', job_title: user.job_title || '', company: user.company || '', location: user.location || '', bio: user.bio || '', employment_status: user.employment_status || '' }), [notice, setNotice] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false)
-  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value })
-  async function save(e) { e.preventDefault(); setSaving(true); setNotice(''); setError(''); try { const data = await request('/me', { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, batch_year: form.batch_year ? Number(form.batch_year) : null, employment_status: form.employment_status || null }) }); onUpdated(data); setNotice(form.batch_year ? `Saved. You are now in the Batch ${form.batch_year} circle.` : 'Your profile has been saved.') } catch (reason) { setError(reason.message) } finally { setSaving(false) } }
-  return <section className="page-stack"><div className="section-title"><div><span className="eyebrow">YOUR ALUMNI PROFILE</span><h1>Profile</h1><p>Keep your alumni and professional details up to date.</p></div></div><FeatureForm title="Edit profile" onSubmit={save}><div className="form-grid"><input value={form.student_number} onChange={set('student_number')} placeholder="Student number" /><input value={form.degree} onChange={set('degree')} placeholder="Degree" /><input value={form.major} onChange={set('major')} placeholder="Major" /><input type="number" min="1900" max="2100" value={form.batch_year} onChange={set('batch_year')} placeholder="Batch year" /><input value={form.job_title} onChange={set('job_title')} placeholder="Current role" /><input value={form.company} onChange={set('company')} placeholder="Company or organization" /><input value={form.location} onChange={set('location')} placeholder="Location" /></div><label className="field"><span>What are you doing now?</span><select value={form.employment_status} onChange={set('employment_status')}><option value="">Prefer not to say</option>{EMPLOYMENT.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><p className="form-hint"><Sparkles size={14} /> Your batch year decides which class circle you appear in. Your answer above is never shown on your directory card; it is only counted in the alumni office's totals.</p><textarea value={form.bio} onChange={set('bio')} placeholder="A short introduction" /><button className="primary-button small" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>{error && <p className="error-box">{error}</p>}{notice && <p className="success-note">{notice}</p>}</FeatureForm></section>
+  const [form, setForm] = useState(() => Object.fromEntries([...YEAR_FIELDS, ...TEXT_FIELDS, 'employment_status'].map((k) => [k, user[k] ?? ''])))
+  const [notice, setNotice] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false)
+  const set = (key) => (event) => setForm({ ...form, [key]: event.target.value })
+  async function save(e) {
+    e.preventDefault(); setSaving(true); setNotice(''); setError('')
+    const body = { ...form, employment_status: form.employment_status || null }
+    YEAR_FIELDS.forEach((k) => { body[k] = form[k] ? Number(form[k]) : null })
+    TEXT_FIELDS.forEach((k) => { if (body[k] === '') body[k] = null })
+    try { const data = await request('/me', { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); onUpdated(data); setNotice(form.batch_year ? `Saved. You are now in the Batch ${form.batch_year} circle.` : 'Your profile has been saved.') } catch (reason) { setError(reason.message) } finally { setSaving(false) }
+  }
+  const text = (key, label, extra = {}) => <label className="field"><span>{label}</span><input value={form[key]} onChange={set(key)} {...extra} /></label>
+  const year = (key, label) => text(key, label, { type: 'number', min: 1900, max: 2100, placeholder: 'YYYY' })
+  return <section className="page-stack"><div className="section-title"><div><span className="eyebrow">YOUR ALUMNI PROFILE</span><h1>Profile</h1><p>Keep your education and employment record up to date.</p></div><button type="button" className="ghost-button" onClick={() => window.print()}><Printer size={16} /> Print my record</button></div>
+    <FeatureForm title="Edit profile" onSubmit={save}>
+      <h3 className="form-heading">Basic details</h3>
+      <div className="form-grid">{text('student_number', 'Student number')}{text('major', 'Major')}{text('location', 'Location')}</div>
+      <h3 className="form-heading">Education</h3>
+      <div className="form-grid">{year('hs_year', 'Highschool year graduated')}{text('shs_strand', 'Senior high school strand')}{year('shs_year', 'Senior high school year graduated')}{text('degree', 'Bachelor degree')}{year('batch_year', 'Bachelor year graduated (your batch)')}{text('masters_degree', "Master's degree")}{year('masters_year', "Master's year graduated")}{text('doctorate_degree', 'Doctorate degree')}{year('doctorate_year', 'Doctorate year graduated')}</div>
+      <h3 className="form-heading">Employment information</h3>
+      <label className="field"><span>What are you doing now?</span><select value={form.employment_status} onChange={set('employment_status')}><option value="">Prefer not to say</option>{EMPLOYMENT.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <div className="form-grid">{text('job_title', 'Position or job')}{text('emp_year', 'Year of employment')}{text('emp_nature', 'Nature of work')}{text('company', 'Agency')}{text('emp_agency_contact', 'Agency email address or contact number')}{text('emp_supervisor', 'Name of employer / supervisor')}{text('emp_supervisor_contact', 'Contact number of employer / supervisor')}</div>
+      <p className="form-hint"><Sparkles size={14} /> Your bachelor graduation year decides which class circle you appear in. Only position, agency and location show on your directory card; supervisor and contact details are visible to you and the alumni office only.</p>
+      <textarea value={form.bio} onChange={set('bio')} placeholder="A short introduction" /><button className="primary-button small" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>{error && <p className="error-box">{error}</p>}{notice && <p className="success-note">{notice}</p>}</FeatureForm>
+    <PrintRecord people={[user]} title="Alumni record" /></section>
+}
+const dash = (v) => (v === null || v === undefined || v === '' ? '—' : v)
+function PrintRecord({ people, title, generated }) {
+  const rows = (p) => [
+    ['Education', [['Highschool year graduated', p.hs_year], ['Senior high school strand', p.shs_strand], ['Senior high school year graduated', p.shs_year], ['Bachelor degree', [p.degree, p.major].filter(Boolean).join(' — ')], ['Bachelor year graduated', p.batch_year], ["Master's degree", p.masters_degree], ["Master's year graduated", p.masters_year], ['Doctorate degree', p.doctorate_degree], ['Doctorate year graduated', p.doctorate_year]]],
+    ['Employment information', [['Position or job', p.job_title], ['Year of employment', p.emp_year], ['Nature of work', p.emp_nature], ['Agency', p.company], ['Agency email address or contact number', p.emp_agency_contact], ['Name of employer / supervisor', p.emp_supervisor], ['Contact number of employer / supervisor', p.emp_supervisor_contact], ['Current status', (EMPLOYMENT.find(([k]) => k === p.employment_status) || [])[1]]]],
+  ]
+  return <div className="print-area"><div className="print-head"><Seal className="print-seal" /><div><b>Ilocos Sur Polytechnic State College</b><span>Alumni Connect — {title}</span><small>Printed {new Date(generated || Date.now()).toLocaleString()}</small></div></div>
+    {people.map((p) => <article className="print-record" key={p.id}><h2>{p.name}</h2><p className="print-sub">{[p.batch_year && `Batch ${p.batch_year}`, p.email, p.student_number && `Student no. ${p.student_number}`].filter(Boolean).join(' · ')}</p>
+      {rows(p).map(([heading, items]) => <section key={heading}><h3>{heading}</h3><table><tbody>{items.map(([label, value]) => <tr key={label}><th>{label}</th><td>{dash(value)}</td></tr>)}</tbody></table></section>)}</article>)}</div>
+}
+function Report({ headers }) {
+  const [data, setData] = useState(null), [error, setError] = useState(''), [batch, setBatch] = useState('')
+  useEffect(() => { request('/admin/report', { headers }).then(setData).catch((reason) => setError(reason.message)) }, [])
+  const members = (data?.members || []).filter((m) => !batch || String(m.batch_year) === batch)
+  const years = [...new Set((data?.members || []).map((m) => m.batch_year).filter(Boolean))].sort((a, b) => b - a)
+  return <section className="page-stack report-page"><div className="section-title"><div><span className="eyebrow">ADMINISTRATION</span><h1>Print report</h1><p>Education and employment record of every alumnus. Contains personal contact details — handle and store accordingly.</p></div>
+    <div className="report-actions"><select value={batch} onChange={(e) => setBatch(e.target.value)}><option value="">All batches</option>{years.map((y) => <option key={y} value={y}>Batch {y}</option>)}</select><button className="primary-button small" disabled={!members.length} onClick={() => window.print()}><Printer size={16} /> Print ({members.length})</button></div></div>
+    {error && <p className="error-box">{error}</p>}{!data && !error && <p>Loading…</p>}
+    {data && <PrintRecord people={members} title="Alumni report" generated={data.generated_at} />}</section>
 }
 
 function ChangePassword({ headers, onRenewed }) {
@@ -332,11 +375,12 @@ function AppShell({ session, onLogout, onUserUpdated, onRenewed }) {
     : page === 'groups' ? <Groups headers={headers} />
     : page === 'events' ? <Events headers={headers} onChanged={setEvents} />
     : page === 'opportunities' ? <Opportunities headers={headers} onChanged={setOpportunities} />
+    : page === 'report' && member.role === 'admin' ? <Report headers={headers} />
     : page === 'analytics' && member.role === 'admin' ? <Analytics headers={headers} />
     : page === 'admin' && member.role === 'admin' ? <AdminBatches headers={headers} user={member} />
     : page === 'profile' ? <Profile user={member} headers={headers} onUpdated={updateMember} />
     : <SettingsPage user={member} headers={headers} onUpdated={updateMember} onRenewed={onRenewed} />
-  return <div className="app-shell"><aside className={`sidebar ${menuOpen ? 'open' : ''}`}><div className="sidebar-brand"><Seal /><span><b>ISPSC</b><small>Alumni Connect</small></span><button className="close-menu" onClick={() => setMenuOpen(false)}><X /></button></div><nav>{primaryNav.map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => { setPage(key); setMenuOpen(false) }}><Icon size={18} />{label}{key === 'connections' && incomingRequests.length > 0 && <em>{incomingRequests.length}</em>}</button>)}<div className="nav-separator" />{(member.role === 'admin' ? [analyticsNav, adminNav, ...secondaryNav] : secondaryNav).map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => { setPage(key); setMenuOpen(false) }}><Icon size={18} />{label}</button>)}</nav><div className="sidebar-user"><Avatar person={member} /><div><b>{member.name}</b><small>{member.batch_year ? `Batch ${member.batch_year}` : member.degree || 'ISPSC Alumni'}</small></div><button onClick={onLogout} title="Sign out"><LogOut size={17} /></button></div></aside>
+  return <div className="app-shell"><aside className={`sidebar ${menuOpen ? 'open' : ''}`}><div className="sidebar-brand"><Seal /><span><b>ISPSC</b><small>Alumni Connect</small></span><button className="close-menu" onClick={() => setMenuOpen(false)}><X /></button></div><nav>{primaryNav.map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => { setPage(key); setMenuOpen(false) }}><Icon size={18} />{label}{key === 'connections' && incomingRequests.length > 0 && <em>{incomingRequests.length}</em>}</button>)}<div className="nav-separator" />{(member.role === 'admin' ? [analyticsNav, reportNav, adminNav, ...secondaryNav] : secondaryNav).map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => { setPage(key); setMenuOpen(false) }}><Icon size={18} />{label}</button>)}</nav><div className="sidebar-user"><Avatar person={member} /><div><b>{member.name}</b><small>{member.batch_year ? `Batch ${member.batch_year}` : member.degree || 'ISPSC Alumni'}</small></div><button onClick={onLogout} title="Sign out"><LogOut size={17} /></button></div></aside>
     <main className="main-area"><header className="topbar"><button className="menu-button" onClick={() => setMenuOpen(true)}><Menu /></button><div className="mobile-brand"><Seal className="mobile-seal" /> ISPSC Alumni Connect</div><div className="top-actions"><Notifications requests={incomingRequests} onAccept={accept} setPage={setPage} /><button className="profile-chip compact" onClick={() => setPage('profile')}><Avatar person={member} /><ChevronDown size={15} /></button></div></header>{notice && <div className="notice" onClick={() => setNotice('')}>{notice} <X size={15} /></div>}{error && <div className="error-box page-error">{error}</div>}<div className="page-content fade-in" key={page}>{content}</div></main>
     <nav className="mobile-nav">{primaryNav.slice(0, 4).map(([key, label, Icon]) => <button key={key} className={page === key ? 'active' : ''} onClick={() => setPage(key)}><Icon size={19} /><span>{label}</span></button>)}</nav></div>
 }
