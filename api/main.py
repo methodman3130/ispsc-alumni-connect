@@ -169,6 +169,8 @@ class Group(Base):
     name: Mapped[str] = mapped_column(String(120), unique=True)
     description: Mapped[str] = mapped_column(Text, default="")
     owner_id: Mapped[int] = mapped_column(ForeignKey("alumni.id"))
+    program: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    batch_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 class GroupMembership(Base):
@@ -300,6 +302,14 @@ def ensure_columns():
 
 ensure_columns()
 
+def ensure_group_columns():
+    existing = {column["name"] for column in inspect(engine).get_columns("groups")}
+    with engine.begin() as connection:
+        if "program" not in existing: connection.execute(text("ALTER TABLE groups ADD COLUMN program VARCHAR(160)"))
+        if "batch_year" not in existing: connection.execute(text("ALTER TABLE groups ADD COLUMN batch_year INTEGER"))
+
+ensure_group_columns()
+
 def client_key(request: Request) -> str:
     """The caller's address. Vercel terminates TLS upstream, so the socket peer is the
     platform, not the visitor: the left-most X-Forwarded-For entry is the visitor."""
@@ -420,7 +430,8 @@ class ProfileUpdate(BaseModel):
 class MessageIn(BaseModel):
     recipient_id: int; body: str = Field(min_length=1, max_length=2000)
 class GroupIn(BaseModel):
-    name: str = Field(min_length=3, max_length=120); description: str = Field(default="", max_length=1000)
+    name: str = Field(default="", max_length=120); description: str = Field(default="", max_length=1000)
+    program: str = Field(default="", max_length=160); batch_year: int | None = Field(default=None, ge=1900, le=2100)
 class EventIn(BaseModel):
     title: str = Field(min_length=3, max_length=180); details: str = Field(default="", max_length=2000)
     location: str = Field(default="", max_length=180); starts_at: datetime
@@ -680,7 +691,7 @@ def send_message(data: MessageIn, db: Session=Depends(db_session), user: Alumni=
 
 def group_public(row: Group, user_id: int, db: Session):
     members = db.scalars(select(GroupMembership).where(GroupMembership.group_id == row.id)).all()
-    return {"id": row.id, "name": row.name, "description": row.description, "created_at": row.created_at, "member_count": len(members), "joined": any(item.alumni_id == user_id for item in members)}
+    return {"id": row.id, "name": row.name, "description": row.description, "created_at": row.created_at, "member_count": len(members), "joined": any(item.alumni_id == user_id for item in members), "program": row.program, "batch_year": row.batch_year}
 
 @app.get("/api/groups")
 def groups(db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
@@ -688,8 +699,11 @@ def groups(db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
 
 @app.post("/api/groups", status_code=status.HTTP_201_CREATED)
 def create_group(data: GroupIn, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
-    if db.scalar(select(Group).where(Group.name.ilike(data.name.strip()))): raise HTTPException(409, "A group with that name already exists")
-    row = Group(name=data.name.strip(), description=data.description.strip(), owner_id=user.id)
+    program = data.program.strip() or None
+    name = data.name.strip() or " \u00b7 ".join(part for part in [program, f"Batch {data.batch_year}" if data.batch_year else ""] if part)
+    if len(name) < 3: raise HTTPException(422, "Give the group a name, or choose a course and/or batch year")
+    if db.scalar(select(Group).where(Group.name.ilike(name))): raise HTTPException(409, "A group with that name already exists")
+    row = Group(name=name[:120], description=data.description.strip(), owner_id=user.id, program=program, batch_year=data.batch_year)
     db.add(row); db.flush(); db.add(GroupMembership(group_id=row.id, alumni_id=user.id)); db.commit(); db.refresh(row)
     return group_public(row, user.id, db)
 
