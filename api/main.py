@@ -180,6 +180,14 @@ class GroupMembership(Base):
     group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"), index=True)
     alumni_id: Mapped[int] = mapped_column(ForeignKey("alumni.id"), index=True)
 
+class GroupPost(Base):
+    __tablename__ = "group_posts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("groups.id"), index=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("alumni.id"), index=True)
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
 class Event(Base):
     __tablename__ = "events"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -427,6 +435,8 @@ class ProfileUpdate(BaseModel):
         if not v.startswith(("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")):
             raise ValueError("Photo must be a JPEG, PNG or WebP image")
         return v
+class GroupPostIn(BaseModel):
+    body: str = Field(min_length=1, max_length=1500)
 class MessageIn(BaseModel):
     recipient_id: int; body: str = Field(min_length=1, max_length=2000)
 class GroupIn(BaseModel):
@@ -715,6 +725,58 @@ def join_group(group_id: int, db: Session=Depends(db_session), user: Alumni=Depe
         db.add(GroupMembership(group_id=group_id, alumni_id=user.id)); db.commit()
     return group_public(row, user.id, db)
 
+def require_group_member(db: Session, group_id: int, user: Alumni) -> Group:
+    row = db.get(Group, group_id)
+    if not row: raise HTTPException(404, "Group not found")
+    if not db.scalar(select(GroupMembership).where(GroupMembership.group_id == group_id, GroupMembership.alumni_id == user.id)):
+        raise HTTPException(403, "Join this group to see its members and discussion")
+    return row
+
+@app.get("/api/groups/{group_id}/members")
+def group_members(group_id: int, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
+    require_group_member(db, group_id, user)
+    people = db.scalars(select(Alumni).join(GroupMembership, GroupMembership.alumni_id == Alumni.id)
+                        .where(GroupMembership.group_id == group_id).order_by(Alumni.name)).all()
+    # Same rule as the directory: a member who hid their profile is counted, not listed.
+    return [public(a) for a in people if a.directory_visible or a.id == user.id]
+
+@app.post("/api/groups/{group_id}/leave")
+def leave_group(group_id: int, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
+    row = db.get(Group, group_id)
+    if not row: raise HTTPException(404, "Group not found")
+    if row.owner_id == user.id: raise HTTPException(400, "You created this group, so you cannot leave it")
+    for m in db.scalars(select(GroupMembership).where(GroupMembership.group_id == group_id, GroupMembership.alumni_id == user.id)).all(): db.delete(m)
+    db.commit()
+    return group_public(row, user.id, db)
+
+def post_public(row: GroupPost, viewer_id: int, db: Session):
+    author = db.get(Alumni, row.author_id)
+    return {"id": row.id, "body": row.body, "created_at": row.created_at, "mine": row.author_id == viewer_id,
+            "author": {"id": author.id, "name": author.name, "degree": author.degree, "batch_year": author.batch_year} if author else None}
+
+@app.get("/api/groups/{group_id}/posts")
+def group_posts(group_id: int, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
+    require_group_member(db, group_id, user)
+    rows = db.scalars(select(GroupPost).where(GroupPost.group_id == group_id).order_by(GroupPost.created_at.desc()).limit(100)).all()
+    return [post_public(r, user.id, db) for r in rows]
+
+@app.post("/api/groups/{group_id}/posts", status_code=status.HTTP_201_CREATED)
+def add_group_post(group_id: int, data: GroupPostIn, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
+    require_group_member(db, group_id, user)
+    row = GroupPost(group_id=group_id, author_id=user.id, body=data.body.strip())
+    db.add(row); db.commit(); db.refresh(row)
+    return post_public(row, user.id, db)
+
+@app.delete("/api/groups/{group_id}/posts/{post_id}")
+def delete_group_post(group_id: int, post_id: int, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
+    row = db.get(GroupPost, post_id)
+    if not row or row.group_id != group_id: raise HTTPException(404, "Post not found")
+    group = db.get(Group, group_id)
+    if row.author_id != user.id and user.role != "admin" and not (group and group.owner_id == user.id):
+        raise HTTPException(403, "Only the author, the group owner or an administrator can remove a post")
+    db.delete(row); db.commit()
+    return {"deleted": True}
+
 def event_public(row: Event, user_id: int, db: Session):
     rsvps = db.scalars(select(EventRsvp).where(EventRsvp.event_id == row.id)).all()
     return {"id": row.id, "title": row.title, "details": row.details, "location": row.location, "starts_at": row.starts_at, "created_at": row.created_at, "rsvp_count": len(rsvps), "rsvped": any(item.alumni_id == user_id for item in rsvps)}
@@ -885,6 +947,7 @@ def admin_delete_batch(year: int, confirm: int = 0, db: Session=Depends(db_sessi
     group_ids = list(db.scalars(select(Group.id).where(Group.owner_id.in_(ids))).all())
     event_ids = list(db.scalars(select(Event.id).where(Event.created_by.in_(ids))).all())
     opp_ids = list(db.scalars(select(Opportunity.id).where(Opportunity.created_by.in_(ids))).all())
+    for row in db.scalars(select(GroupPost).where(or_(GroupPost.author_id.in_(ids), GroupPost.group_id.in_(group_ids) if group_ids else False))).all(): db.delete(row)
     for row in db.scalars(select(GroupMembership).where(or_(GroupMembership.alumni_id.in_(ids), GroupMembership.group_id.in_(group_ids) if group_ids else False))).all(): db.delete(row)
     for row in db.scalars(select(EventRsvp).where(or_(EventRsvp.alumni_id.in_(ids), EventRsvp.event_id.in_(event_ids) if event_ids else False))).all(): db.delete(row)
     for row in db.scalars(select(OpportunityApplication).where(or_(OpportunityApplication.alumni_id.in_(ids), OpportunityApplication.opportunity_id.in_(opp_ids) if opp_ids else False))).all(): db.delete(row)
