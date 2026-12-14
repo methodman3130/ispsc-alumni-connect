@@ -177,3 +177,13 @@ button:disabled { cursor: not-allowed; }
 .summary-table th,.summary-table td{border:1px solid #bbb;padding:4px 8px;text-align:left;font-size:.88rem}
 .summary-table th{background:#f3f3f3}
 .batch-names{break-inside:avoid;margin:8px 0}.batch-names ol{margin:4px 0 0 20px;padding:0;font-size:.9rem}
+
+.chip-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.chip-row small{min-width:48px;color:#666;font-weight:600}
+.chip{border:1px solid #cfd8d2;background:#fff;border-radius:999px;padding:4px 10px;font-size:.82rem;cursor:pointer}
+.chip.active{background:#1f5a3a;border-color:#1f5a3a;color:#fff}
+.recipient-list{max-height:220px;overflow:auto;border:1px solid #dfe5e1;border-radius:10px;margin:6px 0 10px}
+.recipient-row{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid #eef1ef;background:#fff;padding:9px 12px;cursor:pointer}
+.recipient-row:last-child{border-bottom:0}.recipient-row:hover{background:#f1f7f3}.recipient-row small{color:#666}
+.chosen-recipient{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #1f5a3a;background:#f1f7f3;border-radius:10px;padding:8px 12px}
+.chosen-recipient small{color:#555;flex:1}
