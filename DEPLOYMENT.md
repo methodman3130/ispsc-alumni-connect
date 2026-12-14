@@ -42,7 +42,8 @@ Create these variables. Mark database URLs and secrets as **Secret** values.
 | `FRONTEND_ORIGIN` | production Vercel URL | optional |
 | `ENVIRONMENT` | `production` | `preview` |
 | `VITE_API_URL` | `/api` | `/api` |
-| `RESEND_API_KEY` | from Resend, **Secret** | same or blank |
+| `SMTP_USER` | sending Gmail address | same |
+| `SMTP_PASSWORD` | Gmail App Password, **Secret** | same or blank |
 | `MAIL_FROM` | e.g. `ISPSC Alumni Connect <no-reply@yourdomain>` | same |
 | `WEB_BASE_URL` | production Vercel URL, no trailing slash | preview URL |
 
@@ -59,12 +60,12 @@ unknown paths to the Vite service, which serves static files with no SPA fallbac
 that path returns Vercel's own 404. Nothing emailed depends on it. If you later want the
 tidier URL, it needs a real `reset-password.html` build entry rather than a rewrite.
 
-Create a Resend account, add a sending domain, and publish the SPF and DKIM records
-it gives you. Until a domain is verified, Resend's `onboarding@resend.dev` sender
-delivers **only** to the address registered on the Resend account — enough to test
-with, not enough for alumni.
+Mail goes out over plain SMTP, so there is no third-party service to sign up for. With
+Gmail: turn on 2-step verification, create an App Password (myaccount.google.com/apppasswords),
+then set `SMTP_USER` to the Gmail address and `SMTP_PASSWORD` to the 16-character app password
+(mark it **Secret**). Gmail can email any recipient, within its daily sending limit.
 
-With no `RESEND_API_KEY` set, local development writes the reset link to the server
+With no `SMTP_USER`/`SMTP_PASSWORD` set, local development writes the reset link to the server
 log instead of sending it. That fallback is refused in production, because silently
 not sending a password reset is worse than failing loudly: the endpoint answers 503
 and tells the member to contact the alumni office.

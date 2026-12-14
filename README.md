@@ -89,12 +89,12 @@ Three things worth knowing:
   unused one.** Requests are throttled to five per account per hour, and the reply never
   reveals whether an address is registered.
 
-Until Resend is configured, the **Administration** page can issue a reset link for any
+Until SMTP is configured, the **Administration** page can issue a reset link for any
 member, which the alumni office hands over in person or by phone. The administrator never
 sees or chooses the password - the member sets it from the link - and the link is built
 from the administrator's own browser origin, not from a server-side header.
 
-Configuration lives in `api/.env.example`: `RESEND_API_KEY`, `MAIL_FROM`, `WEB_BASE_URL`,
+Configuration lives in `api/.env.example`: `SMTP_USER`/`SMTP_PASSWORD`, `MAIL_FROM`, `WEB_BASE_URL`,
 `RESET_TOKEN_TTL_MINUTES`, `RESET_REQUESTS_PER_HOUR`.
 
 ## Career analytics

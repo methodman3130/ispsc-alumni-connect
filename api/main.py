@@ -3,6 +3,9 @@ import json
 import logging
 import os
 import secrets
+import smtplib
+import ssl
+from email.message import EmailMessage
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -29,8 +32,12 @@ if ENVIRONMENT in {"production", "preview"} or os.getenv("VERCEL_ENV"):
     if JWT_SECRET == "change-this-before-production" or len(JWT_SECRET) < 32:
         raise RuntimeError("JWT_SECRET must be a unique value of at least 32 characters")
 ALGORITHM = "HS256"
-RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
-MAIL_FROM = os.getenv("MAIL_FROM", "ISPSC Alumni Connect <onboarding@resend.dev>")
+# Plain SMTP (Gmail works: smtp.gmail.com:465 with an app password). No third-party API.
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "465"))
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").replace(" ", "")
+MAIL_FROM = os.getenv("MAIL_FROM", "") or (f"ISPSC Alumni Connect <{SMTP_USER}>" if SMTP_USER else "")
 # Reset links are built from configuration, never from the request Host header: an
 # attacker able to set that header could otherwise point the link at their own site.
 WEB_BASE_URL = os.getenv("WEB_BASE_URL", "http://localhost:5173").rstrip("/")
@@ -248,27 +255,31 @@ def mail_unavailable() -> Optional[str]:
     before any account lookup so a misconfigured server answers every address the same way.
     Answering 503 only for registered addresses would turn the endpoint into a membership
     oracle, which is exactly what the identical replies elsewhere are there to prevent."""
-    if not RESEND_API_KEY and IS_SERVERLESS:
+    if not (SMTP_USER and SMTP_PASSWORD) and IS_SERVERLESS:
         return "Password reset email is not configured. Contact the alumni office."
     return None
 
 def send_email(to: str, subject: str, body: str) -> bool:
     """True if handed to the provider. A failure is logged and reported to the caller,
     never surfaced as a different HTTP status for a registered address."""
-    if not RESEND_API_KEY:
+    if not (SMTP_USER and SMTP_PASSWORD):
         # Silently not sending a password reset in production is worse than failing loudly,
         # which is what mail_unavailable() is for; in development the link goes to the log.
-        logger.warning("No RESEND_API_KEY set - email not sent. To %s | %s\n%s", to, subject, body)
+        logger.warning("SMTP not configured - email not sent. To %s | %s\n%s", to, subject, body)
         return False
-    payload = json.dumps({"from": MAIL_FROM, "to": [to], "subject": subject, "text": body}).encode()
-    call = urllib.request.Request(
-        "https://api.resend.com/emails", data=payload, method="POST",
-        headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"})
+    message = EmailMessage()
+    message["From"], message["To"], message["Subject"] = MAIL_FROM, to, subject
+    message.set_content(body)
     try:
-        with urllib.request.urlopen(call, timeout=12) as response:
-            response.read()
+        if SMTP_PORT == 465:
+            server = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=12, context=ssl.create_default_context())
+        else:
+            server = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=12); server.starttls(context=ssl.create_default_context())
+        with server:
+            server.login(SMTP_USER, SMTP_PASSWORD)
+            server.send_message(message)
         return True
-    except (urllib.error.URLError, TimeoutError) as error:
+    except (smtplib.SMTPException, OSError) as error:
         logger.error("Reset email to %s failed: %s", to, error)
         return False
 class RegisterIn(BaseModel):
