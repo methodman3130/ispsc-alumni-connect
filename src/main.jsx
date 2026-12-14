@@ -244,10 +244,21 @@ const TEXT_FIELDS = ['student_number', 'degree', 'major', 'job_title', 'company'
   'cp_name', 'cp_relationship', 'cp_address', 'cp_mobile', 'secondary_college', 'bs_college', 'ms_college', 'phd_college', 'masters_major', 'doctorate_major', 'prof_ed_units', 'photo']
 // Resizes in the browser so the stored picture stays small (about 300 px wide JPEG).
 function resizePhoto(file) {
+  // Any photo is cropped to a 4:5 portrait (like the form's picture box) around the upper
+  // middle, where faces are, and scaled to 300 x 375, so a huge or oddly shaped picture
+  // still comes out the right size.
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file); const img = new Image()
-    img.onload = () => { const scale = Math.min(1, 300 / img.width); const canvas = document.createElement('canvas'); canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale)
-      const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); URL.revokeObjectURL(url); resolve(canvas.toDataURL('image/jpeg', 0.82)) }
+    img.onload = () => {
+      const W = 300, H = 375, ratio = W / H
+      let sw = img.width, sh = img.height
+      if (sw / sh > ratio) sw = Math.round(sh * ratio); else sh = Math.round(sw / ratio)
+      const sx = Math.round((img.width - sw) / 2), sy = Math.round((img.height - sh) * 0.25)
+      const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H
+      const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H)
+      ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H)
+      URL.revokeObjectURL(url); resolve(canvas.toDataURL('image/jpeg', 0.85))
+    }
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file is not an image.')) }
     img.src = url
   })
