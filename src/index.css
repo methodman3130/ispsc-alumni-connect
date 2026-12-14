@@ -202,3 +202,5 @@ button:disabled { cursor: not-allowed; }
 .degree-table th{width:auto}.degree-table thead th{background:#f3f3f3}
 
 .consent-box{display:flex;gap:10px;align-items:flex-start;font-size:.82rem;color:#444;margin:10px 0}.consent-box input{margin-top:3px}
+
+.filter-select select{width:100%;box-sizing:border-box;border:1px solid #cbd8cf;border-radius:9px;padding:11px 12px;background:#fff;color:#173326;font:inherit}.feature-form .two-fields .field{min-width:0}
