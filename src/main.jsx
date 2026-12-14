@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Bell, ChartNoAxesColumn, Printer, Copy, KeyRound as KeyIcon, ShieldAlert, Trash2,  BriefcaseBusiness, Building2, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, GraduationCap, House, Layers3, LogOut, Mail, MapPin, Menu, MessageCircle, Search, Settings, KeyRound, ShieldCheck, Sparkles, UserPlus, UsersRound, X } from 'lucide-react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
@@ -265,9 +265,31 @@ function resizePhoto(file) {
     img.src = url
   })
 }
+function PhotoCropper({ file, onSave, onCancel }) {
+  const [img, setImg] = useState(null), [zoom, setZoom] = useState(1), [px, setPx] = useState(0.5), [py, setPy] = useState(0.15), [bad, setBad] = useState(false)
+  const canvas = useRef(null)
+  useEffect(() => { const url = URL.createObjectURL(file); const i = new Image(); i.onload = () => setImg(i); i.onerror = () => setBad(true); i.src = url; return () => URL.revokeObjectURL(url) }, [file])
+  const draw = (c, W, H) => {
+    if (!img || !c) return; c.width = W; c.height = H
+    let sw = img.width, sh = img.height; const ratio = W / H
+    if (sw / sh > ratio) sw = sh * ratio; else sh = sw / ratio
+    sw /= zoom; sh /= zoom
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, (img.width - sw) * px, (img.height - sh) * py, sw, sh, 0, 0, W, H)
+  }
+  useEffect(() => { draw(canvas.current, 400, 500) }, [img, zoom, px, py])
+  function save() { const c = document.createElement('canvas'); draw(c, 600, 750); onSave(c.toDataURL('image/jpeg', 0.9)) }
+  if (bad) return <div className="photo-cropper"><p className="error-box">That file could not be read as a picture. Try a JPEG or PNG.</p><button type="button" className="ghost-button" onClick={onCancel}>Close</button></div>
+  return <div className="photo-cropper"><canvas ref={canvas} className="crop-canvas" />
+    <div className="crop-controls"><small>Adjust until your face is centred, then save.</small>
+      <label>Zoom<input type="range" min="1" max="3" step="0.05" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
+      <label>Left / right<input type="range" min="0" max="1" step="0.01" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
+      <label>Up / down<input type="range" min="0" max="1" step="0.01" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
+      <div className="group-actions"><button type="button" className="primary-button small" onClick={save} disabled={!img}>Save photo</button><button type="button" className="ghost-button" onClick={onCancel}>Cancel</button></div></div></div>
+}
 function Profile({ user, headers, onUpdated }) {
   const [form, setForm] = useState(() => Object.fromEntries([...YEAR_FIELDS, ...TEXT_FIELDS, 'employment_status'].map((k) => [k, user[k] ?? ''])))
-  const [notice, setNotice] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false), [cropFile, setCropFile] = useState(null)
   const set = (key) => (event) => setForm({ ...form, [key]: event.target.value })
   async function save(e) {
     e.preventDefault(); setSaving(true); setNotice(''); setError('')
@@ -281,17 +303,15 @@ function Profile({ user, headers, onUpdated }) {
     setError(''); setNotice('')
     try { const data = await request('/me', { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ photo }) }); setForm((f) => ({ ...f, photo: data.photo || '' })); onUpdated(data); setNotice(photo ? 'Photo saved.' : 'Photo removed.') } catch (reason) { setError(reason.message) }
   }
-  async function choosePhoto(event) {
-    const input = event.target; const file = input.files?.[0]; if (!file) return; setError('')
-    try { await savePhoto(await resizePhoto(file)) } catch (reason) { setError(reason.message || 'That photo could not be read. Try a JPEG or PNG.') } finally { input.value = '' }
-  }
+  function choosePhoto(event) { const input = event.target; const file = input.files?.[0]; if (!file) return; setError(''); setNotice(''); setCropFile(file); input.value = '' }
+
   const text = (key, label, extra = {}) => <label className="field"><span>{label}</span><input value={form[key]} onChange={set(key)} {...extra} /></label>
   const year = (key, label) => { const years = yearOptions(); const current = form[key] && !years.includes(Number(form[key])) ? [Number(form[key])] : []; return <label className="field"><span>{label}</span><select value={form[key]} onChange={set(key)}><option value="">Choose year</option>{[...current, ...years].map((y) => <option key={y} value={y}>{y}</option>)}</select></label> }
   const pick = (key, label, list) => text(key, label, { list, autoComplete: 'off', placeholder: 'Click to choose, or type', className: 'combo-input' })
   return <section className="page-stack"><div className="section-title"><div><span className="eyebrow">ALUMNI MEMBERSHIP FORM · ISPSC-AAF-001</span><h1>Profile</h1><p>Your alumni membership record, laid out like the official form.</p></div><button type="button" className="ghost-button" onClick={() => window.print()}><Printer size={16} /> Print my record</button></div>
     <FeatureForm title="Alumni membership form and directory information" onSubmit={save}>
       <h3 className="form-heading">Colored picture</h3>
-      <div className="photo-field">{form.photo ? <img src={form.photo} alt="Your photo" className="photo-preview" /> : <div className="photo-preview empty">No photo</div>}<div><input type="file" accept="image/*" onChange={choosePhoto} />{(notice || error) && <p className={error ? "error-box" : "photo-notice"}>{error || notice}</p>}<small>Colored picture, white background, with a name tag only. It is stored resized and is visible to you and the alumni office only.</small>{form.photo && <button type="button" className="ghost-button" onClick={() => savePhoto('')}>Remove photo</button>}</div></div>
+      <div className="photo-field">{form.photo ? <img src={form.photo} alt="Your photo" className="photo-preview" /> : <div className="photo-preview empty">No photo</div>}<div>{cropFile ? <PhotoCropper file={cropFile} onCancel={() => setCropFile(null)} onSave={async (data) => { await savePhoto(data); setCropFile(null) }} /> : <input type="file" accept="image/*" onChange={choosePhoto} />}{(notice || error) && <p className={error ? "error-box" : "photo-notice"}>{error || notice}</p>}<small>Colored picture, white background, with a name tag only. It is stored resized and is visible to you and the alumni office only.</small>{form.photo && <button type="button" className="ghost-button" onClick={() => savePhoto('')}>Remove photo</button>}</div></div>
       <h3 className="form-heading">Name</h3>
       <div className="form-grid">{text('last_name', 'Last name')}{text('given_name', 'Given name')}{text('middle_name', 'Middle name')}{text('maiden_name', 'Maiden name (if married woman)')}<label className="field"><span>Sex</span><select value={form.sex} onChange={set('sex')}><option value="">Choose</option><option value="male">Male</option><option value="female">Female</option></select></label>{text('student_number', 'Student number')}</div>
       <h3 className="form-heading">Home address</h3>
