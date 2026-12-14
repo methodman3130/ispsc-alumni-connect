@@ -34,7 +34,7 @@ function ProgramLists() {
 function Seal({ className = 'logo-mark' }) { return <span className={className}><img src="/ispsc-logo.png" alt="Ilocos Sur Polytechnic State College seal" width="512" height="512" /></span> }
 
 function Field({ label, icon: Icon, ...props }) { return <label className="field"><span>{label}</span><div className="input-shell">{Icon && <Icon size={18} />}<input {...props} /></div></label> }
-function Avatar({ person, large = false }) { return <span className={`avatar ${large ? 'avatar-large' : ''}`}>{initials(person?.name)}</span> }
+function Avatar({ person, large = false }) { return <span className={`avatar ${large ? 'avatar-large' : ''}`}>{person?.photo ? <img src={person.photo} alt="" className="avatar-img" /> : initials(person?.name)}</span> }
 function EmptyPanel({ icon: Icon, title, text, action }) { return <div className="empty-panel"><span><Icon size={28} /></span><h3>{title}</h3><p>{text}</p>{action}</div> }
 function StatCard({ icon: Icon, value, label, tone = 'green' }) { return <article className={`stat-card ${tone}`}><span className="stat-icon"><Icon /></span><div><b>{value}</b><small>{label}</small></div></article> }
 function FeatureForm({ children, onSubmit, title }) { return <form className="feature-form" onSubmit={onSubmit}><h2>{title}</h2>{children}</form> }
@@ -263,14 +263,22 @@ function Profile({ user, headers, onUpdated }) {
     TEXT_FIELDS.forEach((k) => { if (body[k] === '') body[k] = null })
     try { const data = await request('/me', { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); onUpdated(data); setNotice(form.batch_year ? `Saved. You are now in the Batch ${form.batch_year} circle.` : 'Your profile has been saved.') } catch (reason) { setError(reason.message) } finally { setSaving(false) }
   }
-  async function choosePhoto(event) { const file = event.target.files?.[0]; if (!file) return; setError(''); try { setForm({ ...form, photo: await resizePhoto(file) }) } catch (reason) { setError(reason.message) } }
+  // The picture saves on its own: it should not depend on scrolling to the Save button.
+  async function savePhoto(photo) {
+    setError(''); setNotice('')
+    try { const data = await request('/me', { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ photo }) }); setForm((f) => ({ ...f, photo: data.photo || '' })); onUpdated(data); setNotice(photo ? 'Photo saved.' : 'Photo removed.') } catch (reason) { setError(reason.message) }
+  }
+  async function choosePhoto(event) {
+    const input = event.target; const file = input.files?.[0]; if (!file) return; setError('')
+    try { await savePhoto(await resizePhoto(file)) } catch (reason) { setError(reason.message || 'That photo could not be read. Try a JPEG or PNG.') } finally { input.value = '' }
+  }
   const text = (key, label, extra = {}) => <label className="field"><span>{label}</span><input value={form[key]} onChange={set(key)} {...extra} /></label>
   const year = (key, label) => { const years = yearOptions(); const current = form[key] && !years.includes(Number(form[key])) ? [Number(form[key])] : []; return <label className="field"><span>{label}</span><select value={form[key]} onChange={set(key)}><option value="">Choose year</option>{[...current, ...years].map((y) => <option key={y} value={y}>{y}</option>)}</select></label> }
   const pick = (key, label, list) => text(key, label, { list, autoComplete: 'off', placeholder: 'Click to choose, or type', className: 'combo-input' })
   return <section className="page-stack"><div className="section-title"><div><span className="eyebrow">ALUMNI MEMBERSHIP FORM · ISPSC-AAF-001</span><h1>Profile</h1><p>Your alumni membership record, laid out like the official form.</p></div><button type="button" className="ghost-button" onClick={() => window.print()}><Printer size={16} /> Print my record</button></div>
     <FeatureForm title="Alumni membership form and directory information" onSubmit={save}>
       <h3 className="form-heading">Colored picture</h3>
-      <div className="photo-field">{form.photo ? <img src={form.photo} alt="Your photo" className="photo-preview" /> : <div className="photo-preview empty">No photo</div>}<div><input type="file" accept="image/*" onChange={choosePhoto} /><small>Colored picture, white background, with a name tag only. It is stored resized and is visible to you and the alumni office only.</small>{form.photo && <button type="button" className="ghost-button" onClick={() => setForm({ ...form, photo: '' })}>Remove photo</button>}</div></div>
+      <div className="photo-field">{form.photo ? <img src={form.photo} alt="Your photo" className="photo-preview" /> : <div className="photo-preview empty">No photo</div>}<div><input type="file" accept="image/*" onChange={choosePhoto} />{(notice || error) && <p className={error ? "error-box" : "photo-notice"}>{error || notice}</p>}<small>Colored picture, white background, with a name tag only. It is stored resized and is visible to you and the alumni office only.</small>{form.photo && <button type="button" className="ghost-button" onClick={() => savePhoto('')}>Remove photo</button>}</div></div>
       <h3 className="form-heading">Name</h3>
       <div className="form-grid">{text('last_name', 'Last name')}{text('given_name', 'Given name')}{text('middle_name', 'Middle name')}{text('maiden_name', 'Maiden name (if married woman)')}<label className="field"><span>Sex</span><select value={form.sex} onChange={set('sex')}><option value="">Choose</option><option value="male">Male</option><option value="female">Female</option></select></label>{text('student_number', 'Student number')}</div>
       <h3 className="form-heading">Home address</h3>
