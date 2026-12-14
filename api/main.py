@@ -491,7 +491,7 @@ def register(data: RegisterIn, request: Request, db: Session=Depends(db_session)
         raise HTTPException(429, "Too many accounts created from here. Please try again later.")
     if db.scalar(select(Alumni).where(Alumni.email==data.email)): raise HTTPException(409,"Email is already registered")
     record_attempt(db, "register", caller)
-    if not data.consent: raise HTTPException(422, "Please accept the data privacy consent to register.")
+    if not data.consent: raise HTTPException(422, "Please reload this page (Ctrl+F5), then tick the data privacy consent to register.")
     alum=Alumni(name=data.name,last_name=data.last_name,given_name=data.given_name,middle_name=data.middle_name,email=data.email,password_hash=hash_password(data.password),degree=data.degree,batch_year=data.batch,consent_at=datetime.now(timezone.utc))
     db.add(alum); db.commit(); db.refresh(alum)
     return {"access_token":token_for(alum),"token_type":"bearer","user":private(alum)}
