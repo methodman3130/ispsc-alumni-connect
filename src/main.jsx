@@ -199,25 +199,40 @@ function Profile({ user, headers, onUpdated }) {
       <textarea value={form.bio} onChange={set('bio')} placeholder="A short introduction" /><button className="primary-button small" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>{error && <p className="error-box">{error}</p>}{notice && <p className="success-note">{notice}</p>}</FeatureForm>
     <PrintRecord people={[user]} title="Alumni record" /></section>
 }
+const pct = (value) => value === null || value === undefined ? '—' : `${value}%`
 const dash = (v) => (v === null || v === undefined || v === '' ? '—' : v)
-function PrintRecord({ people, title, generated }) {
+function PrintRecord({ people, title, generated, stats }) {
   const rows = (p) => [
     ['Education', [['Highschool year graduated', p.hs_year], ['Senior high school strand', p.shs_strand], ['Senior high school year graduated', p.shs_year], ['Bachelor degree', [p.degree, p.major].filter(Boolean).join(' — ')], ['Bachelor year graduated', p.batch_year], ["Master's degree", p.masters_degree], ["Master's year graduated", p.masters_year], ['Doctorate degree', p.doctorate_degree], ['Doctorate year graduated', p.doctorate_year]]],
     ['Employment information', [['Position or job', p.job_title], ['Year of employment', p.emp_year], ['Nature of work', p.emp_nature], ['Agency', p.company], ['Agency email address or contact number', p.emp_agency_contact], ['Name of employer / supervisor', p.emp_supervisor], ['Contact number of employer / supervisor', p.emp_supervisor_contact], ['Current status', (EMPLOYMENT.find(([k]) => k === p.employment_status) || [])[1]]]],
   ]
   return <div className="print-area"><div className="print-head"><Seal className="print-seal" /><div><b>Ilocos Sur Polytechnic State College</b><span>Alumni Connect — {title}</span><small>Printed {new Date(generated || Date.now()).toLocaleString()}</small></div></div>
+    {stats && <PrintSummary stats={stats} people={people} />}
     {people.map((p) => <article className="print-record" key={p.id}><h2>{p.name}</h2><p className="print-sub">{[p.batch_year && `Batch ${p.batch_year}`, p.email, p.student_number && `Student no. ${p.student_number}`].filter(Boolean).join(' · ')}</p>
       {rows(p).map(([heading, items]) => <section key={heading}><h3>{heading}</h3><table><tbody>{items.map(([label, value]) => <tr key={label}><th>{label}</th><td>{dash(value)}</td></tr>)}</tbody></table></section>)}</article>)}</div>
 }
+function PrintSummary({ stats, people }) {
+  const table = (rows, label) => <table className="summary-table"><thead><tr><th>{label}</th><th>Members</th><th>Answered</th><th>In work</th><th>Rate</th></tr></thead><tbody>{rows.map((row) => <tr key={row.label}><td>{row.label}</td><td>{row.members}</td><td>{row.respondents}</td><td>{row.in_work}</td><td>{pct(row.employment_rate)}</td></tr>)}</tbody></table>
+  const tally = (rows, none) => rows.length ? <table className="summary-table"><tbody>{rows.map((row) => <tr key={row.label}><td>{row.label}</td><td>{row.count}</td></tr>)}</tbody></table> : <p>{none}</p>
+  const groups = {}; people.forEach((p) => { const k = p.batch_year || 'No batch'; (groups[k] = groups[k] || []).push(p) })
+  const years = Object.keys(groups).sort((a, b) => (Number(b) || 0) - (Number(a) || 0))
+  return <div className="print-summary"><h2>Summary</h2><p className="print-sub">{stats.members} members · {stats.respondents} answered the employment question{stats.response_rate !== null && stats.response_rate !== undefined ? ` (${pct(stats.response_rate)})` : ''}</p>
+    <h3>By batch</h3><p className="print-note">Employment rate is a share of each batch's respondents.</p>{table(stats.by_batch, 'Batch')}
+    <h3>By degree program</h3><p className="print-note">Employment rate is a share of each program's respondents.</p>{table(stats.by_program, 'Program')}
+    <h3>Where they work</h3><p className="print-note">Most frequent employers on record.</p>{tally(stats.top_employers, 'No employers recorded yet.')}
+    <h3>Where they live</h3><p className="print-note">Most frequent locations on record.</p>{tally(stats.top_locations, 'No locations recorded yet.')}
+    <h3>Names per batch</h3>{years.map((year) => <div className="batch-names" key={year}><b>{year === 'No batch' ? 'No batch' : `Batch ${year}`} — {groups[year].length} member{groups[year].length === 1 ? '' : 's'}</b><ol>{groups[year].map((p) => <li key={p.id}>{p.name}{p.degree ? ` — ${p.degree}` : ''}</li>)}</ol></div>)}</div>
+}
 function Report({ headers }) {
   const [data, setData] = useState(null), [error, setError] = useState(''), [batch, setBatch] = useState('')
-  useEffect(() => { request('/admin/report', { headers }).then(setData).catch((reason) => setError(reason.message)) }, [])
+  const [stats, setStats] = useState(null)
+  useEffect(() => { request('/admin/report', { headers }).then(setData).catch((reason) => setError(reason.message)); request('/analytics', { headers }).then(setStats).catch(() => {}) }, [])
   const members = (data?.members || []).filter((m) => !batch || String(m.batch_year) === batch)
   const years = [...new Set((data?.members || []).map((m) => m.batch_year).filter(Boolean))].sort((a, b) => b - a)
   return <section className="page-stack report-page"><div className="section-title"><div><span className="eyebrow">ADMINISTRATION</span><h1>Print report</h1><p>Education and employment record of every alumnus. Contains personal contact details — handle and store accordingly.</p></div>
     <div className="report-actions"><select value={batch} onChange={(e) => setBatch(e.target.value)}><option value="">All batches</option>{years.map((y) => <option key={y} value={y}>Batch {y}</option>)}</select><button className="primary-button small" disabled={!members.length} onClick={() => window.print()}><Printer size={16} /> Print ({members.length})</button></div></div>
     {error && <p className="error-box">{error}</p>}{!data && !error && <p>Loading…</p>}
-    {data && <PrintRecord people={members} title="Alumni report" generated={data.generated_at} />}</section>
+    {data && <PrintRecord people={members} title="Alumni report" generated={data.generated_at} stats={stats} />}</section>
 }
 
 function ChangePassword({ headers, onRenewed }) {
@@ -248,7 +263,6 @@ function Analytics({ headers }) {
   useEffect(() => { request('/analytics', { headers }).then(setData).catch((reason) => setError(reason.message)) }, [])
   if (error) return <section className="page-stack"><p className="error-box">{error}</p></section>
   if (!data) return <section className="page-stack"><p className="form-hint">Loading figures…</p></section>
-  const pct = (value) => value === null || value === undefined ? '—' : `${value}%`
   const maxStatus = Math.max(1, ...data.breakdown.map((row) => row.count))
   return <section className="page-stack">
     <div className="section-title"><div><span className="eyebrow">ALUMNI OUTCOMES</span><h1>Career analytics</h1><p>Employment figures across the alumni community, from what members report on their own profiles.</p></div><span className="member-count">{data.members} member{data.members === 1 ? '' : 's'}</span></div>
