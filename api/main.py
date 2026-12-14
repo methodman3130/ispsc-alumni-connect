@@ -703,13 +703,22 @@ def group_public(row: Group, user_id: int, db: Session):
     members = db.scalars(select(GroupMembership).where(GroupMembership.group_id == row.id)).all()
     return {"id": row.id, "name": row.name, "description": row.description, "created_at": row.created_at, "member_count": len(members), "joined": any(item.alumni_id == user_id for item in members), "program": row.program, "batch_year": row.batch_year}
 
+def group_visible(row: Group, user: Alumni) -> bool:
+    """A group made for one batch is private to that batch (and the administrator).
+    Groups with no batch year, such as a course or interest group, are open to everyone."""
+    return (user.role == "admin" or row.batch_year is None or row.batch_year == user.batch_year
+            or row.owner_id == user.id)
+
 @app.get("/api/groups")
 def groups(db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
-    return [group_public(row, user.id, db) for row in db.scalars(select(Group).order_by(Group.created_at.desc())).all()]
+    rows = db.scalars(select(Group).order_by(Group.created_at.desc())).all()
+    return [group_public(row, user.id, db) for row in rows if group_visible(row, user)]
 
 @app.post("/api/groups", status_code=status.HTTP_201_CREATED)
 def create_group(data: GroupIn, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
     program = data.program.strip() or None
+    if data.batch_year and user.role != "admin" and data.batch_year != user.batch_year:
+        raise HTTPException(403, "You can only create a group for your own batch")
     name = data.name.strip() or " \u00b7 ".join(part for part in [program, f"Batch {data.batch_year}" if data.batch_year else ""] if part)
     if len(name) < 3: raise HTTPException(422, "Give the group a name, or choose a course and/or batch year")
     if db.scalar(select(Group).where(Group.name.ilike(name))): raise HTTPException(409, "A group with that name already exists")
@@ -720,15 +729,15 @@ def create_group(data: GroupIn, db: Session=Depends(db_session), user: Alumni=De
 @app.post("/api/groups/{group_id}/join")
 def join_group(group_id: int, db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
     row = db.get(Group, group_id)
-    if not row: raise HTTPException(404, "Group not found")
+    if not row or not group_visible(row, user): raise HTTPException(404, "Group not found")
     if not db.scalar(select(GroupMembership).where(GroupMembership.group_id == group_id, GroupMembership.alumni_id == user.id)):
         db.add(GroupMembership(group_id=group_id, alumni_id=user.id)); db.commit()
     return group_public(row, user.id, db)
 
 def require_group_member(db: Session, group_id: int, user: Alumni) -> Group:
     row = db.get(Group, group_id)
-    if not row: raise HTTPException(404, "Group not found")
-    if not db.scalar(select(GroupMembership).where(GroupMembership.group_id == group_id, GroupMembership.alumni_id == user.id)):
+    if not row or not group_visible(row, user): raise HTTPException(404, "Group not found")
+    if user.role != "admin" and not db.scalar(select(GroupMembership).where(GroupMembership.group_id == group_id, GroupMembership.alumni_id == user.id)):
         raise HTTPException(403, "Join this group to see its members and discussion")
     return row
 
