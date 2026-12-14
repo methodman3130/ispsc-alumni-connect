@@ -217,3 +217,8 @@ button:disabled { cursor: not-allowed; }
 .photo-preview.empty{height:110px}
 .avatar .avatar-img{object-position:center 20%}
 .record-photo{object-fit:cover;object-position:center top}
+.sidebar-user .avatar{width:44px;height:44px;box-shadow:0 0 0 2px #e3efe6}
+.sidebar-user .avatar:has(.avatar-img){background:#eef3ef}
+.sidebar-user b{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;line-height:1.25;font-size:.76rem}
+.sidebar-user small{margin-top:2px;font-size:.7rem}
+.avatar .avatar-img{object-position:center 12%;image-rendering:auto}
