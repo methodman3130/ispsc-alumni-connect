@@ -201,6 +201,11 @@ function Profile({ user, headers, onUpdated }) {
 }
 const pct = (value) => value === null || value === undefined ? '—' : `${value}%`
 const dash = (v) => (v === null || v === undefined || v === '' ? '—' : v)
+function recordGroups(people) {
+  const map = new Map()
+  people.forEach((p) => { const key = `${p.batch_year || 'No batch'}|${p.degree || 'No degree'}`; if (!map.has(key)) map.set(key, { key, year: p.batch_year || 0, degree: p.degree || 'No degree', members: [] }); map.get(key).members.push(p) })
+  return [...map.values()].sort((a, b) => b.year - a.year || a.degree.localeCompare(b.degree)).map((g) => ({ ...g, title: `${g.year ? `Batch ${g.year}` : 'No batch'} · ${g.degree}` }))
+}
 function PrintRecord({ people, title, generated, stats, kind = 'records' }) {
   const rows = (p) => [
     ['Education', [['Highschool year graduated', p.hs_year], ['Senior high school strand', p.shs_strand], ['Senior high school year graduated', p.shs_year], ['Bachelor degree', [p.degree, p.major].filter(Boolean).join(' — ')], ['Bachelor year graduated', p.batch_year], ["Master's degree", p.masters_degree], ["Master's year graduated", p.masters_year], ['Doctorate degree', p.doctorate_degree], ['Doctorate year graduated', p.doctorate_year]]],
@@ -208,8 +213,8 @@ function PrintRecord({ people, title, generated, stats, kind = 'records' }) {
   ]
   return <div className="print-area"><div className="print-head"><Seal className="print-seal" /><div><b>Ilocos Sur Polytechnic State College</b><span>Alumni Connect — {title}</span><small>Printed {new Date(generated || Date.now()).toLocaleString()}</small></div></div>
     {kind === 'summary' && stats && <PrintSummary stats={stats} people={people} />}{kind === 'names' && <PrintNames people={people} />}
-    {kind === 'records' && people.map((p) => <article className="print-record" key={p.id}><h2>{p.name}</h2><p className="print-sub">{[p.batch_year && `Batch ${p.batch_year}`, p.email, p.student_number && `Student no. ${p.student_number}`].filter(Boolean).join(' · ')}</p>
-      {rows(p).map(([heading, items]) => <section key={heading}><h3>{heading}</h3><table><tbody>{items.map(([label, value]) => <tr key={label}><th>{label}</th><td>{dash(value)}</td></tr>)}</tbody></table></section>)}</article>)}</div>
+    {kind === 'records' && recordGroups(people).map((group) => <section className="print-group" key={group.key}><h2 className="group-title">{group.title} <small>· {group.members.length} member{group.members.length === 1 ? '' : 's'}</small></h2>{group.members.map((p) => <article className="print-record" key={p.id}><h2>{p.name}</h2><p className="print-sub">{[p.batch_year && `Batch ${p.batch_year}`, p.email, p.student_number && `Student no. ${p.student_number}`].filter(Boolean).join(' · ')}</p>
+      {rows(p).map(([heading, items]) => <section key={heading}><h3>{heading}</h3><table><tbody>{items.map(([label, value]) => <tr key={label}><th>{label}</th><td>{dash(value)}</td></tr>)}</tbody></table></section>)}</article>)}</section>)}</div>
 }
 function PrintSummary({ stats }) {
   const table = (rows, label) => <table className="summary-table"><thead><tr><th>{label}</th><th>Members</th><th>Answered</th><th>In work</th><th>Rate</th></tr></thead><tbody>{rows.map((row) => <tr key={row.label}><td>{row.label}</td><td>{row.members}</td><td>{row.respondents}</td><td>{row.in_work}</td><td>{pct(row.employment_rate)}</td></tr>)}</tbody></table>
@@ -226,13 +231,14 @@ function PrintNames({ people }) {
   return <div className="print-summary"><h2>Names per batch</h2><p className="print-sub">{people.length} member{people.length === 1 ? '' : 's'} in {years.length} batch{years.length === 1 ? '' : 'es'}</p>{years.map((year) => <div className="batch-names" key={year}><b>{year === 'No batch' ? 'No batch' : `Batch ${year}`} — {groups[year].length} member{groups[year].length === 1 ? '' : 's'}</b><ol>{groups[year].map((p) => <li key={p.id}>{p.name}{p.degree ? ` — ${p.degree}` : ''}</li>)}</ol></div>)}</div>
 }
 function Report({ headers }) {
-  const [data, setData] = useState(null), [error, setError] = useState(''), [batch, setBatch] = useState(''), [kind, setKind] = useState('summary')
+  const [data, setData] = useState(null), [error, setError] = useState(''), [batch, setBatch] = useState(''), [degree, setDegree] = useState(''), [kind, setKind] = useState('summary')
   const [stats, setStats] = useState(null)
   useEffect(() => { request('/admin/report', { headers }).then(setData).catch((reason) => setError(reason.message)); request('/analytics', { headers }).then(setStats).catch(() => {}) }, [])
-  const members = (data?.members || []).filter((m) => !batch || String(m.batch_year) === batch)
+  const members = (data?.members || []).filter((m) => (!batch || String(m.batch_year) === batch) && (!degree || m.degree === degree))
+  const degrees = [...new Set((data?.members || []).map((m) => m.degree).filter(Boolean))].sort()
   const years = [...new Set((data?.members || []).map((m) => m.batch_year).filter(Boolean))].sort((a, b) => b - a)
   return <section className="page-stack report-page"><div className="section-title"><div><span className="eyebrow">ADMINISTRATION</span><h1>Print report</h1><p>Choose a report, then print it: the summary tables, the names per batch, or each member's full record (contains personal contact details — store accordingly).</p></div>
-    <div className="report-actions"><select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Report"><option value="summary">Summary report</option><option value="names">Names per batch</option><option value="records">Member records</option></select><select value={batch} onChange={(e) => setBatch(e.target.value)}><option value="">All batches</option>{years.map((y) => <option key={y} value={y}>Batch {y}</option>)}</select><button className="primary-button small" disabled={!members.length} onClick={() => window.print()}><Printer size={16} /> Print {kind === 'summary' ? 'summary' : kind === 'names' ? 'names' : `records (${members.length})`}</button></div></div>
+    <div className="report-actions"><select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Report"><option value="summary">Summary report</option><option value="names">Names per batch</option><option value="records">Member records</option></select><select value={batch} onChange={(e) => setBatch(e.target.value)}><option value="">All batches</option>{years.map((y) => <option key={y} value={y}>Batch {y}</option>)}</select><select value={degree} onChange={(e) => setDegree(e.target.value)} aria-label="Degree program"><option value="">All programs</option>{degrees.map((d) => <option key={d} value={d}>{d}</option>)}</select><button className="primary-button small" disabled={!members.length} onClick={() => window.print()}><Printer size={16} /> Print {kind === 'summary' ? 'summary' : kind === 'names' ? 'names' : `records (${members.length})`}</button></div></div>
     {error && <p className="error-box">{error}</p>}{!data && !error && <p>Loading…</p>}
     {data && <PrintRecord people={members} title={kind === 'summary' ? 'Summary report' : kind === 'names' ? 'Names per batch' : 'Member records'} generated={data.generated_at} stats={stats} kind={kind} />}</section>
 }

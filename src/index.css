@@ -151,8 +151,9 @@ button:disabled { cursor: not-allowed; }
 .report-page .print-area,.page-stack .print-area.on-screen{display:block}
 .print-head{display:flex;gap:14px;align-items:center;margin-bottom:14px;border-bottom:2px solid #1f5a3a;padding-bottom:10px}
 .print-head span,.print-head small{display:block}.print-seal{width:64px;height:64px}.print-seal img{width:100%;height:100%}
-.print-record{break-inside:avoid;page-break-after:always;margin-bottom:24px}
-.print-record:last-child{page-break-after:auto}
+.print-record{break-inside:avoid;margin-bottom:20px}
+.print-group{page-break-after:always}.print-group:last-child{page-break-after:auto}
+.group-title{margin:0 0 12px;padding-bottom:6px;border-bottom:2px solid #1f5a3a;font-size:1.15rem}.group-title small{font-weight:400;color:#555}
 .print-record h2{margin:0}.print-sub{color:#555;margin:2px 0 10px}
 .print-record h3{margin:14px 0 4px;font-size:1rem}
 .print-record table{width:100%;border-collapse:collapse}
