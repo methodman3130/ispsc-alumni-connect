@@ -262,7 +262,7 @@ class PasswordReset(Base):
 
 Base.metadata.create_all(bind=engine)
 
-CAMPUSES = ("Santa Maria Campus", "Narvacan Campus", "Santiago Campus", "Candon Campus", "Tagudin Campus", "Cervantes Campus", "Main Campus")", "Narvacan", "Santiago", "Tagudin", "Candon City", "Cervantes", "Graduate School")
+CAMPUSES = ("Santa Maria Campus", "Narvacan Campus", "Santiago Campus", "Candon Campus", "Tagudin Campus", "Cervantes Campus", "Main Campus")
 
 def clean_campus(value):
     """Only the college's own campuses are stored, so reports group cleanly."""
