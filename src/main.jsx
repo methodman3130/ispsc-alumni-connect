@@ -270,24 +270,55 @@ function resizePhoto(file) {
     img.src = url
   })
 }
+// Evens out a picture that is dull or soft before it is saved: stretches a narrow tonal
+// range and sharpens lightly, so a phone photo or a small logo reads clearly at 600 x 750.
+function enhance(canvas) {
+  const ctx = canvas.getContext('2d'), { width: w, height: h } = canvas, img = ctx.getImageData(0, 0, w, h), d = img.data
+  const hist = new Array(256).fill(0)
+  for (let k = 0; k < d.length; k += 4) hist[Math.round(0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2])]++
+  const total = w * h; let lo = 0, hi = 255, acc = 0
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= total * 0.01) { lo = v; break } }
+  acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= total * 0.01) { hi = v; break } }
+  if (hi - lo > 30 && hi - lo < 225) { const f = 255 / (hi - lo); for (let k = 0; k < d.length; k += 4) for (let c = 0; c < 3; c++) d[k + c] = Math.max(0, Math.min(255, (d[k + c] - lo) * f)) }
+  const src = new Uint8ClampedArray(d), a = 0.35
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const o = (y * w + x) * 4; for (let c = 0; c < 3; c++) d[o + c] = (1 + 4 * a) * src[o + c] - a * (src[o - 4 + c] + src[o + 4 + c] + src[o - w * 4 + c] + src[o + w * 4 + c]) }
+  ctx.putImageData(img, 0, 0)
+}
+// Finds a logo or small subject sitting in a large blank margin, so it can be framed larger.
+function contentBox(img) {
+  const k = Math.min(1, 240 / Math.max(img.width, img.height)), w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k))
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, w, h)
+  const d = ctx.getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4; if (d[o + 3] > 16 && (d[o] < 235 || d[o + 1] < 235 || d[o + 2] < 235)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y } }
+  if (x1 < 0 || (x1 - x0 + 1) * (y1 - y0 + 1) > 0.55 * w * h) return null
+  const padX = (x1 - x0 + 1) * 0.1, padY = (y1 - y0 + 1) * 0.1
+  const sx = Math.max(0, x0 - padX) / k, sy = Math.max(0, y0 - padY) / k, ex = Math.min(w, x1 + 1 + padX) / k, ey = Math.min(h, y1 + 1 + padY) / k
+  return { x: sx, y: sy, w: ex - sx, h: ey - sy }
+}
 function PhotoCropper({ file, onSave, onCancel }) {
-  const [img, setImg] = useState(null), [zoom, setZoom] = useState(1), [px, setPx] = useState(0.5), [py, setPy] = useState(0.15), [bad, setBad] = useState(false)
+  const [img, setImg] = useState(null), [box, setBox] = useState(null), [zoom, setZoom] = useState(1), [px, setPx] = useState(0.5), [py, setPy] = useState(0.15), [bad, setBad] = useState(false)
   const canvas = useRef(null)
-  useEffect(() => { const url = URL.createObjectURL(file); const i = new Image(); i.onload = () => setImg(i); i.onerror = () => setBad(true); i.src = url; return () => URL.revokeObjectURL(url) }, [file])
+  const area = (i, b) => b || { x: 0, y: 0, w: i.width, h: i.height }
+  const fitZoom = (a) => Math.min(500 / a.w, 625 / a.h) / Math.max(500 / a.w, 625 / a.h)
+  useEffect(() => {
+    const url = URL.createObjectURL(file); const i = new Image()
+    i.onload = () => { const b = contentBox(i); setBox(b); if (b) { setZoom(fitZoom(b)); setPx(0.5); setPy(0.5) } setImg(i) }
+    i.onerror = () => setBad(true); i.src = url; return () => URL.revokeObjectURL(url)
+  }, [file])
   // zoom 1 fills the frame (cropping the overflow); below 1 the whole picture is shown
   // with white margins, so a logo or a wide picture is never cut or stretched.
   const draw = (c, W, H) => {
     if (!img || !c) return; c.width = W; c.height = H
-    const scale = Math.max(W / img.width, H / img.height) * zoom, w = img.width * scale, h = img.height * scale
+    const a = area(img, box), scale = Math.max(W / a.w, H / a.h) * zoom, w = a.w * scale, h = a.h * scale
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(img, (W - w) * px, (H - h) * py, w, h)
+    ctx.drawImage(img, a.x, a.y, a.w, a.h, (W - w) * px, (H - h) * py, w, h)
   }
-  const fitWhole = () => { if (!img) return; setZoom(Math.min(500 / img.width, 625 / img.height) / Math.max(500 / img.width, 625 / img.height)); setPx(0.5); setPy(0.5) }
-  useEffect(() => { draw(canvas.current, 400, 500) }, [img, zoom, px, py])
-  function save() { const c = document.createElement('canvas'); draw(c, 600, 750); onSave(c.toDataURL('image/jpeg', 0.9)) }
+  const fitWhole = () => { if (!img) return; setZoom(fitZoom(area(img, box))); setPx(0.5); setPy(0.5) }
+  useEffect(() => { draw(canvas.current, 400, 500) }, [img, box, zoom, px, py])
+  function save() { const c = document.createElement('canvas'); draw(c, 600, 750); enhance(c); onSave(c.toDataURL('image/jpeg', 0.92)) }
   if (bad) return <div className="photo-cropper"><p className="error-box">That file could not be read as a picture. Try a JPEG or PNG.</p><button type="button" className="ghost-button" onClick={onCancel}>Close</button></div>
   return <div className="photo-cropper"><canvas ref={canvas} className="crop-canvas" />
-    <div className="crop-controls"><small>Adjust until your face is centred, then save. For a logo or a wide picture, press Fit whole picture.</small><button type="button" className="ghost-button" onClick={fitWhole}>Fit whole picture</button>
+    <div className="crop-controls"><small>Adjust until your face is centred, then save. Quality is evened out automatically when you save. For a logo or a wide picture, press Fit whole picture.</small><button type="button" className="ghost-button" onClick={fitWhole}>Fit whole picture</button>
       <label>Zoom<input type="range" min="0.3" max="3" step="0.05" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
       <label>Left / right<input type="range" min="0" max="1" step="0.01" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
       <label>Up / down<input type="range" min="0" max="1" step="0.01" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
