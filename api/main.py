@@ -134,6 +134,7 @@ class Alumni(Base):
     bs_college: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     ms_college: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     phd_college: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    campus: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
     masters_major: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     doctorate_major: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     prof_ed_units: Mapped[Optional[str]] = mapped_column(String(60), nullable=True)
@@ -171,6 +172,7 @@ class Group(Base):
     owner_id: Mapped[int] = mapped_column(ForeignKey("alumni.id"))
     program: Mapped[str | None] = mapped_column(String(160), nullable=True)
     batch_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    campus: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 class GroupMembership(Base):
@@ -260,6 +262,16 @@ class PasswordReset(Base):
 
 Base.metadata.create_all(bind=engine)
 
+CAMPUSES = ("Santa Maria (Main Campus)", "Narvacan", "Santiago", "Tagudin", "Candon City", "Cervantes", "Graduate School")
+
+def clean_campus(value):
+    """Only the college's own campuses are stored, so reports group cleanly."""
+    if value is None or not str(value).strip(): return None
+    value = str(value).strip()
+    for name in CAMPUSES:
+        if value.lower() == name.lower(): return name
+    raise ValueError("Choose one of the ISPSC campuses")
+
 def ensure_columns():
     """create_all adds new tables but never new columns, so an existing deployment
     would keep an alumni table without credentials_version. Idempotent."""
@@ -296,6 +308,7 @@ def ensure_columns():
         "sex": "VARCHAR(10)",
         "photo": "TEXT",
         "hs_year": "INTEGER", "shs_strand": "VARCHAR(120)", "shs_year": "INTEGER",
+        "campus": "VARCHAR(40)",
         "masters_degree": "VARCHAR(160)", "masters_year": "INTEGER",
         "doctorate_degree": "VARCHAR(160)", "doctorate_year": "INTEGER",
         "emp_year": "VARCHAR(40)", "emp_nature": "VARCHAR(160)",
@@ -315,6 +328,7 @@ def ensure_group_columns():
     with engine.begin() as connection:
         if "program" not in existing: connection.execute(text("ALTER TABLE groups ADD COLUMN program VARCHAR(160)"))
         if "batch_year" not in existing: connection.execute(text("ALTER TABLE groups ADD COLUMN batch_year INTEGER"))
+        if "campus" not in existing: connection.execute(text("ALTER TABLE groups ADD COLUMN campus VARCHAR(40)"))
 
 ensure_group_columns()
 
@@ -378,7 +392,9 @@ class RegisterIn(BaseModel):
     last_name: Optional[str] = Field(default=None, max_length=80)
     given_name: Optional[str] = Field(default=None, max_length=80)
     middle_name: Optional[str] = Field(default=None, max_length=80)
+    campus: Optional[str] = None
     consent: bool = False
+    _campus = field_validator("campus")(lambda cls, v: clean_campus(v))
 class LoginIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=72)
@@ -396,6 +412,8 @@ class ProfileUpdate(BaseModel):
     masters_year: Optional[int] = Field(default=None, ge=1900, le=2100)
     doctorate_year: Optional[int] = Field(default=None, ge=1900, le=2100)
     shs_strand: Optional[str] = Field(default=None, max_length=120)
+    campus: Optional[str] = None
+    _campus = field_validator("campus")(lambda cls, v: clean_campus(v))
     masters_degree: Optional[str] = Field(default=None, max_length=160)
     doctorate_degree: Optional[str] = Field(default=None, max_length=160)
     emp_year: Optional[str] = Field(default=None, max_length=40)
@@ -442,6 +460,8 @@ class MessageIn(BaseModel):
 class GroupIn(BaseModel):
     name: str = Field(default="", max_length=120); description: str = Field(default="", max_length=1000)
     program: str = Field(default="", max_length=160); batch_year: int | None = Field(default=None, ge=1900, le=2100)
+    campus: Optional[str] = None
+    _campus = field_validator("campus")(lambda cls, v: clean_campus(v))
 class EventIn(BaseModel):
     title: str = Field(min_length=3, max_length=180); details: str = Field(default="", max_length=2000)
     location: str = Field(default="", max_length=180); starts_at: datetime
@@ -468,7 +488,7 @@ def db_session():
     try: yield db
     finally: db.close()
 def public(a: Alumni):
-    return {"id":a.id,"name":a.name,"degree":a.degree,"major":a.major,"batch_year":a.batch_year,"job_title":a.job_title,"company":a.company,"location":a.location,"bio":a.bio,"role":a.role,"directory_visible":a.directory_visible}
+    return {"id":a.id,"name":a.name,"degree":a.degree,"major":a.major,"batch_year":a.batch_year,"campus":a.campus,"job_title":a.job_title,"company":a.company,"location":a.location,"bio":a.bio,"role":a.role,"directory_visible":a.directory_visible}
 RECORD_FIELDS = ("sex", "photo", "or_number", "amount_paid", "date_paid", "last_name", "given_name", "middle_name", "maiden_name", "street", "barangay", "municipality", "province", "landline", "mobile", "fb_account", "company_address", "cp_name", "cp_relationship", "cp_address", "cp_mobile", "secondary_college", "bs_college", "ms_college", "phd_college", "masters_major", "doctorate_major", "prof_ed_units",
                  "hs_year", "shs_strand", "shs_year", "masters_degree", "masters_year",
                  "doctorate_degree", "doctorate_year", "emp_year", "emp_nature",
@@ -513,7 +533,7 @@ def register(data: RegisterIn, request: Request, db: Session=Depends(db_session)
     if db.scalar(select(Alumni).where(Alumni.email==data.email)): raise HTTPException(409,"Email is already registered")
     record_attempt(db, "register", caller)
     if not data.consent: raise HTTPException(422, "Please reload this page (Ctrl+F5), then tick the data privacy consent to register.")
-    alum=Alumni(name=data.name,last_name=data.last_name,given_name=data.given_name,middle_name=data.middle_name,email=data.email,password_hash=hash_password(data.password),degree=data.degree,batch_year=data.batch,consent_at=datetime.now(timezone.utc))
+    alum=Alumni(name=data.name,last_name=data.last_name,given_name=data.given_name,middle_name=data.middle_name,email=data.email,password_hash=hash_password(data.password),degree=data.degree,batch_year=data.batch,campus=data.campus,consent_at=datetime.now(timezone.utc))
     db.add(alum); db.commit(); db.refresh(alum)
     return {"access_token":token_for(alum),"token_type":"bearer","user":private(alum)}
 @app.post("/api/auth/login")
@@ -624,13 +644,14 @@ def visible_to(user: Alumni):
     return or_(Alumni.directory_visible != "private", Alumni.id == user.id)
 
 @app.get("/api/alumni")
-def directory(q: str="", batch: Optional[int]=None, degree: str="", db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
+def directory(q: str="", batch: Optional[int]=None, degree: str="", campus: str="", db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
     stmt=select(Alumni).where(visible_to(user))
     if batch: stmt=stmt.where(Alumni.batch_year==batch)
     if degree: stmt=stmt.where(Alumni.degree.ilike(f"%{degree}%"))
+    if campus: stmt=stmt.where(Alumni.campus==campus)
     if q:
         term=f"%{q.lower()}%"
-        stmt=stmt.where((Alumni.name.ilike(term)) | (Alumni.degree.ilike(term)) | (Alumni.major.ilike(term)) | (Alumni.job_title.ilike(term)) | (Alumni.company.ilike(term)) | (Alumni.location.ilike(term)))
+        stmt=stmt.where((Alumni.name.ilike(term)) | (Alumni.degree.ilike(term)) | (Alumni.major.ilike(term)) | (Alumni.job_title.ilike(term)) | (Alumni.company.ilike(term)) | (Alumni.location.ilike(term)) | (Alumni.campus.ilike(term)))
     return [public(a) for a in db.scalars(stmt.order_by(Alumni.name).limit(500)).all()]
 
 @app.get("/api/batches")
@@ -701,13 +722,16 @@ def send_message(data: MessageIn, db: Session=Depends(db_session), user: Alumni=
 
 def group_public(row: Group, user_id: int, db: Session):
     members = db.scalars(select(GroupMembership).where(GroupMembership.group_id == row.id)).all()
-    return {"id": row.id, "name": row.name, "description": row.description, "created_at": row.created_at, "member_count": len(members), "joined": any(item.alumni_id == user_id for item in members), "program": row.program, "batch_year": row.batch_year}
+    return {"id": row.id, "name": row.name, "description": row.description, "created_at": row.created_at, "member_count": len(members), "joined": any(item.alumni_id == user_id for item in members), "program": row.program, "batch_year": row.batch_year, "campus": row.campus}
 
 def group_visible(row: Group, user: Alumni) -> bool:
     """A group made for one batch is private to that batch (and the administrator).
     Groups with no batch year, such as a course or interest group, are open to everyone."""
     return (user.role == "admin" or row.batch_year is None or row.batch_year == user.batch_year
             or row.owner_id == user.id)
+
+@app.get("/api/campuses")
+def campus_list(): return list(CAMPUSES)
 
 @app.get("/api/groups")
 def groups(db: Session=Depends(db_session), user: Alumni=Depends(current_user)):
@@ -719,10 +743,10 @@ def create_group(data: GroupIn, db: Session=Depends(db_session), user: Alumni=De
     program = data.program.strip() or None
     if data.batch_year and user.role != "admin" and data.batch_year != user.batch_year:
         raise HTTPException(403, "You can only create a group for your own batch")
-    name = data.name.strip() or " \u00b7 ".join(part for part in [program, f"Batch {data.batch_year}" if data.batch_year else ""] if part)
+    name = data.name.strip() or " \u00b7 ".join(part for part in [program, f"Batch {data.batch_year}" if data.batch_year else "", f"{data.campus} Campus" if data.campus else ""] if part)
     if len(name) < 3: raise HTTPException(422, "Give the group a name, or choose a course and/or batch year")
     if db.scalar(select(Group).where(Group.name.ilike(name))): raise HTTPException(409, "A group with that name already exists")
-    row = Group(name=name[:120], description=data.description.strip(), owner_id=user.id, program=program, batch_year=data.batch_year)
+    row = Group(name=name[:120], description=data.description.strip(), owner_id=user.id, program=program, batch_year=data.batch_year, campus=data.campus)
     db.add(row); db.flush(); db.add(GroupMembership(group_id=row.id, alumni_id=user.id)); db.commit(); db.refresh(row)
     return group_public(row, user.id, db)
 
@@ -914,6 +938,7 @@ def analytics(db: Session=Depends(db_session), admin: Alumni=Depends(admin_only)
                       for key in EMPLOYMENT_STATUSES],
         "by_batch": group(lambda a: a.batch_year),
         "by_program": group(lambda a: a.degree),
+        "by_campus": group(lambda a: a.campus),
         "top_employers": tally(lambda a: a.company),
         "top_locations": tally(lambda a: a.location),
         "job_title_recorded": sum(1 for a in people if (a.job_title or "").strip()),

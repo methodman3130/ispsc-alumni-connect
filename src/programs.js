@@ -61,3 +61,5 @@ export const MAJORS = [
 // Senior high school strands are the Department of Education's standard ones, not ISPSC's.
 export const SHS_STRANDS = ['STEM', 'ABM', 'HUMSS', 'GAS', 'TVL - Home Economics', 'TVL - Industrial Arts', 'TVL - ICT', 'TVL - Agri-Fishery Arts', 'Arts and Design', 'Sports']
 export const yearOptions = () => { const top = new Date().getFullYear() + 1; return Array.from({ length: top - 1949 }, (_, i) => top - i) }
+
+export const CAMPUSES = ['Santa Maria (Main Campus)', 'Narvacan', 'Santiago', 'Tagudin', 'Candon City', 'Cervantes', 'Graduate School']
