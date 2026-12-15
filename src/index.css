@@ -224,3 +224,7 @@ button:disabled { cursor: not-allowed; }
 .avatar .avatar-img{object-position:center 12%;image-rendering:auto}
 
 .photo-cropper{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}.crop-canvas{width:200px;height:250px;border-radius:10px;border:2px solid #fff;box-shadow:0 2px 10px rgba(16,62,40,.2);background:#fff}.crop-controls{display:grid;gap:8px;min-width:200px;flex:1}.crop-controls label{display:grid;gap:2px;font-size:.78rem;font-weight:700;color:#315248}.crop-controls input[type=range]{width:100%;padding:0;border:0}
+
+.site-footer{margin:28px auto 0;padding:14px 12px;text-align:center;font-size:.78rem;color:#667085;border-top:1px solid rgba(9,89,60,.15)}
+.auth-form .site-footer{margin-top:22px}
+@media print{.site-footer{display:none}}
