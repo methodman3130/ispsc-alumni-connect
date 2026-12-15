@@ -262,7 +262,7 @@ class PasswordReset(Base):
 
 Base.metadata.create_all(bind=engine)
 
-CAMPUSES = ("Santa Maria (Main Campus)", "Narvacan", "Santiago", "Tagudin", "Candon City", "Cervantes", "Graduate School")
+CAMPUSES = ("Santa Maria Campus", "Narvacan Campus", "Santiago Campus", "Candon Campus", "Tagudin Campus", "Cervantes Campus", "Main Campus")", "Narvacan", "Santiago", "Tagudin", "Candon City", "Cervantes", "Graduate School")
 
 def clean_campus(value):
     """Only the college's own campuses are stored, so reports group cleanly."""
@@ -743,7 +743,7 @@ def create_group(data: GroupIn, db: Session=Depends(db_session), user: Alumni=De
     program = data.program.strip() or None
     if data.batch_year and user.role != "admin" and data.batch_year != user.batch_year:
         raise HTTPException(403, "You can only create a group for your own batch")
-    name = data.name.strip() or " \u00b7 ".join(part for part in [program, f"Batch {data.batch_year}" if data.batch_year else "", f"{data.campus} Campus" if data.campus else ""] if part)
+    name = data.name.strip() or " \u00b7 ".join(part for part in [program, f"Batch {data.batch_year}" if data.batch_year else "", data.campus or ""] if part)
     if len(name) < 3: raise HTTPException(422, "Give the group a name, or choose a course and/or batch year")
     if db.scalar(select(Group).where(Group.name.ilike(name))): raise HTTPException(409, "A group with that name already exists")
     row = Group(name=name[:120], description=data.description.strip(), owner_id=user.id, program=program, batch_year=data.batch_year, campus=data.campus)
