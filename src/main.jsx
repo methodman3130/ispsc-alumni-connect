@@ -274,20 +274,21 @@ function PhotoCropper({ file, onSave, onCancel }) {
   const [img, setImg] = useState(null), [zoom, setZoom] = useState(1), [px, setPx] = useState(0.5), [py, setPy] = useState(0.15), [bad, setBad] = useState(false)
   const canvas = useRef(null)
   useEffect(() => { const url = URL.createObjectURL(file); const i = new Image(); i.onload = () => setImg(i); i.onerror = () => setBad(true); i.src = url; return () => URL.revokeObjectURL(url) }, [file])
+  // zoom 1 fills the frame (cropping the overflow); below 1 the whole picture is shown
+  // with white margins, so a logo or a wide picture is never cut or stretched.
   const draw = (c, W, H) => {
     if (!img || !c) return; c.width = W; c.height = H
-    let sw = img.width, sh = img.height; const ratio = W / H
-    if (sw / sh > ratio) sw = sh * ratio; else sh = sw / ratio
-    sw /= zoom; sh /= zoom
+    const scale = Math.max(W / img.width, H / img.height) * zoom, w = img.width * scale, h = img.height * scale
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(img, (img.width - sw) * px, (img.height - sh) * py, sw, sh, 0, 0, W, H)
+    ctx.drawImage(img, (W - w) * px, (H - h) * py, w, h)
   }
+  const fitWhole = () => { if (!img) return; setZoom(Math.min(500 / img.width, 625 / img.height) / Math.max(500 / img.width, 625 / img.height)); setPx(0.5); setPy(0.5) }
   useEffect(() => { draw(canvas.current, 400, 500) }, [img, zoom, px, py])
   function save() { const c = document.createElement('canvas'); draw(c, 600, 750); onSave(c.toDataURL('image/jpeg', 0.9)) }
   if (bad) return <div className="photo-cropper"><p className="error-box">That file could not be read as a picture. Try a JPEG or PNG.</p><button type="button" className="ghost-button" onClick={onCancel}>Close</button></div>
   return <div className="photo-cropper"><canvas ref={canvas} className="crop-canvas" />
-    <div className="crop-controls"><small>Adjust until your face is centred, then save.</small>
-      <label>Zoom<input type="range" min="1" max="3" step="0.05" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
+    <div className="crop-controls"><small>Adjust until your face is centred, then save. For a logo or a wide picture, press Fit whole picture.</small><button type="button" className="ghost-button" onClick={fitWhole}>Fit whole picture</button>
+      <label>Zoom<input type="range" min="0.3" max="3" step="0.05" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>
       <label>Left / right<input type="range" min="0" max="1" step="0.01" value={px} onChange={(e) => setPx(Number(e.target.value))} /></label>
       <label>Up / down<input type="range" min="0" max="1" step="0.01" value={py} onChange={(e) => setPy(Number(e.target.value))} /></label>
       <div className="group-actions"><button type="button" className="primary-button small" onClick={save} disabled={!img}>Save photo</button><button type="button" className="ghost-button" onClick={onCancel}>Cancel</button></div></div></div>
