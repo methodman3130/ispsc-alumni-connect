@@ -325,7 +325,7 @@ function Profile({ user, headers, onUpdated }) {
       <h3 className="form-heading">Contact</h3>
       <div className="form-grid">{text('landline', 'Landline')}{text('mobile', 'Mobile #')}<label className="field"><span>E-mail address</span><input value={user.email} readOnly /></label>{text('fb_account', 'FB account')}</div>
       <h3 className="form-heading">Employment Information</h3>
-      <div className="form-grid">{text('job_title', 'Position (Alumni)')}{text('emp_year', 'Year of Employment')}{text('emp_nature', 'Nature of Work')}</div>
+      <div className="form-grid">{text('job_title', 'Position')}{text('emp_year', 'Year of Employment')}{text('emp_nature', 'Nature of Work')}</div>
       <div className="form-grid">{text('company', 'Agency/Company')}{text('emp_agency_contact', 'Agency/Company Email address or Contact Number')}{text('company_address', 'Agency/Company address (optional)')}</div>
       <div className="form-grid">{text('emp_supervisor', 'Name of Employer/Supervisor')}{text('emp_supervisor_contact', 'Contact Number of Employer/Supervisor')}</div>
       <label className="field"><span>What are you doing now?</span><select value={form.employment_status} onChange={set('employment_status')}><option value="">Prefer not to say</option>{EMPLOYMENT.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
@@ -355,7 +355,7 @@ function PrintRecord({ people, title, generated, stats, kind = 'records' }) {
   const rows = (p) => [
     ['Personal information', [['Campus', p.campus], ['Name (last, given, middle)', fullName(p)], ['Maiden name (if married woman)', p.maiden_name], ['Sex', p.sex ? p.sex[0].toUpperCase() + p.sex.slice(1) : ''], ['Home address', [p.street, p.barangay, p.municipality, p.province].filter(Boolean).join(', ')]]],
     ['Contact', [['Landline', p.landline], ['Mobile #', p.mobile], ['E-mail address', p.email], ['FB account', p.fb_account]]],
-    ['Employment Information', [['Position (Alumni)', p.job_title], ['Year of Employment', p.emp_year], ['Nature of Work', p.emp_nature], ['Agency/Company', p.company], ['Agency/Company Email address or Contact Number', p.emp_agency_contact], ['Agency/Company address', p.company_address], ['Name of Employer/Supervisor', p.emp_supervisor], ['Contact Number of Employer/Supervisor', p.emp_supervisor_contact], ['Current status', (EMPLOYMENT.find(([k]) => k === p.employment_status) || [])[1]]]],
+    ['Employment Information', [['Position', p.job_title], ['Year of Employment', p.emp_year], ['Nature of Work', p.emp_nature], ['Agency/Company', p.company], ['Agency/Company Email address or Contact Number', p.emp_agency_contact], ['Agency/Company address', p.company_address], ['Name of Employer/Supervisor', p.emp_supervisor], ['Contact Number of Employer/Supervisor', p.emp_supervisor_contact], ['Current status', (EMPLOYMENT.find(([k]) => k === p.employment_status) || [])[1]]]],
     ['Contact person', [['Name', p.cp_name], ['Relationship', p.cp_relationship], ['Address', p.cp_address], ['Mobile #', p.cp_mobile]]],
   ]
   const degrees = (p) => [['Secondary', '', '', p.secondary_college, p.hs_year], ['AB / BS', p.degree, p.major, p.bs_college, p.batch_year], ['MA / MS', p.masters_degree, p.masters_major, p.ms_college, p.masters_year], ['Professional education (units earned)', p.prof_ed_units, '', '', ''], ['PhD / EdD', p.doctorate_degree, p.doctorate_major, p.phd_college, p.doctorate_year], ['Senior high school', p.shs_strand, '', '', p.shs_year]]
